@@ -100,11 +100,12 @@ su `wait timer` de 15 min, pero no exige este checklist: solo reemplaza el
 espejo público derivado de `directory/clinicas.json`, no toca bases de
 clínicas y se revierte integrando el JSON anterior. Antes de publicar valida
 el JSON y genera el SQL escapado con `--dry-run`; usa un token de base
-limitado a `fuzzy-directory`, nunca un token de grupo. Mientras el directorio
-solo contenga sedes sintéticas, el workflow apunta al entorno `staging`; al
-publicar la primera sede real se cambia a `production`. Una publicación
-manual con `tools/publish-directory.sh` contra producción sí se trata como el
-resto de cambios de producción.
+limitado a `fuzzy-directory`, nunca un token de grupo, y envía todo en una
+sola petición HTTPS a Hrana v2 para que el reemplazo sea atómico. Mientras el
+directorio solo contenga sedes sintéticas, el workflow apunta al entorno
+`staging`; al publicar la primera sede real se cambia a `production`. Una
+publicación manual con `tools/publish-directory.sh` contra producción sí se
+trata como el resto de cambios de producción.
 
 Riesgo residual aceptado: un error humano no lo detecta otra persona. Se
 mitiga con staging, respaldo y reversión, no con la aprobación.

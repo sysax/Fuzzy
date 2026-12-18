@@ -793,7 +793,9 @@ subconjunto de pruebas.
 `.github/workflows/deploy.yml` es manual, con entornos `staging` y
 `production`, y por defecto hace `aplicar=false` (dry-run). El directorio se
 publica con `.github/workflows/publish-directory.yml` (o
-`tools/publish-directory.sh --dry-run` y después sin `--dry-run`).
+`tools/publish-directory.sh --dry-run` y después sin `--dry-run`); este último
+envía el reemplazo en una única petición HTTPS a Hrana v2 para conservar la
+transacción.
 
 ---
 

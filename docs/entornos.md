@@ -49,16 +49,17 @@ FuzzyCloud opera tres niveles de entorno: **local**, **staging** y **producción
   `secrets/clinic-<slug>.token` con permisos `0600`.
 
 - Directorio público: `directory/clinicas.json` se publica en la base
-  `fuzzy-directory` del grupo `fuzzy-staging` (variable `TURSO_DIRECTORY_DB`,
-  default `fuzzy-directory`). El workflow
+  `fuzzy-directory` del grupo `fuzzy-staging`. El workflow
   [`.github/workflows/publish-directory.yml`](../.github/workflows/publish-directory.yml)
   lo hace al integrar en `main` cambios en `directory/clinicas.json` y a mano
   con `workflow_dispatch`. Usa la variable de entorno `TURSO_DIRECTORY_URL`
   (URL real resuelta) y el secreto `TURSO_DIRECTORY_TOKEN` (token de base
   limitado a `fuzzy-directory`, no un token de grupo). No necesita
-  `TURSO_API_TOKEN` ni un token que alcance las bases de clínicas. Mientras
-  solo haya sedes sintéticas apunta al entorno `staging`; al publicar la
-  primera sede real se cambia a `production`.
+  `TURSO_API_TOKEN`, la CLI de Turso ni un token que alcance las bases de
+  clínicas: `tools/publish-directory.sh` envía todas las sentencias en una
+  única petición HTTPS al endpoint Hrana v2 (`BEGIN`/`DELETE`/`INSERT`/`COMMIT`
+  en una transacción atómica). Mientras solo haya sedes sintéticas apunta al
+  entorno `staging`; al publicar la primera sede real se cambia a `production`.
 
 - Configuración GitHub del entorno `staging` al 2026-12-18:
   secreto `TURSO_DATABASE_TOKEN` (token de grupo `fuzzy-staging`), secreto
@@ -103,10 +104,8 @@ FuzzyCloud opera tres niveles de entorno: **local**, **staging** y **producción
 | `TURSO_API_TOKEN` | Token de organización para la CLI y `tools/turso-url.sh`; solo en la terminal del operador o en `production` si no se pasa `url` |
 | `TURSO_DATABASE_TOKEN_STAGING` | Token de grupo de staging (`--url "${URL}?authToken=..."`) |
 | `TURSO_DATABASE_TOKEN` | Token de base/grupo del entorno protegido en GitHub (`staging`/`production`) |
-| `TURSO_DIRECTORY_URL` | URL real `libsql://` de la base del directorio (variable de entorno `staging`/`production`) |
+| `TURSO_DIRECTORY_URL` | URL real `libsql://` de la base del directorio |
 | `TURSO_DIRECTORY_TOKEN` | Token de base limitado a `fuzzy-directory` (secreto del entorno para publicar el directorio) |
-| `TURSO_DIRECTORY_DB` | Nombre de la base del directorio (`fuzzy-directory` por defecto) |
-| `TURSO_DB_STAGING` | Alias de `TURSO_DIRECTORY_DB` (compatibilidad) |
 | `TURSO_ORG` | Organización de Turso |
 | `TURSO` | Ruta a la CLI de Turso (default `tools/../.tools/bin/turso` vía script) |
 | `ATLAS` | Ruta a la CLI de Atlas |

@@ -127,52 +127,124 @@ assert filas == [
 ], filas
 PY
 
-# La ejecución real entrega exactamente el mismo SQL a `turso db shell`.
-cat > "$TMP/turso-publish" <<'SH'
-#!/usr/bin/env bash
-if [[ "${1:-}" != "db" || "${2:-}" != "shell" || "${3:-}" != "fuzzy-directory" ]]; then
-    printf 'Argumentos inesperados para turso: %s\n' "$*" >&2
-    exit 2
-fi
-printf '%s\n' "${4:-}" > "$CAPTURED_SQL"
-SH
-chmod +x "$TMP/turso-publish"
-CAPTURED_SQL="$TMP/capturado.sql" TURSO="$TMP/turso-publish" \
-    "$ROOT/tools/publish-directory.sh" --archivo "$TMP/clinicas.json" >/dev/null
-diff -u "$TMP/directorio.sql" "$TMP/capturado.sql" \
-    || fallar "la ejecución real no envió el SQL esperado"
+# La ruta de CI envía el SQL en una sola petición Hrana v2 usando URL + token
+# de base del directorio, sin depender de TURSO_API_TOKEN ni de la CLI.
+PYTHONDONTWRITEBYTECODE=1 python3 - "$ROOT/tools/publish-directory.py" "$TMP/clinicas.json" "$TMP/directorio.sql" <<'PY'
+import importlib.util
+import io
+import json
+import pathlib
+import sys
 
-# La ruta de CI usa URL + token de base del directorio, sin depender de TURSO_API_TOKEN.
-cat > "$TMP/turso-url-publish" <<'SH'
-#!/usr/bin/env bash
-if [[ "${1:-}" != "db" || "${2:-}" != "shell" ]]; then
-    printf 'Argumentos inesperados para turso: %s\n' "$*" >&2
-    exit 2
-fi
-printf '%s\n' "${3:-}" > "$CAPTURED_URL"
-SH
-chmod +x "$TMP/turso-url-publish"
-CAPTURED_URL="$TMP/url-destino" \
-TURSO_DIRECTORY_URL="https://fuzzy-directory-demo.turso.io/" \
-TURSO_DATABASE_TOKEN="token-de-prueba" \
-TURSO="$TMP/turso-url-publish" \
-    "$ROOT/tools/publish-directory.sh" --archivo "$TMP/clinicas.json" >/dev/null
-grep -Fx "libsql://fuzzy-directory-demo.turso.io?authToken=token-de-prueba" \
-    "$TMP/url-destino" >/dev/null \
-    || fallar "la ruta URL+token no construyó el destino esperado"
+spec = importlib.util.spec_from_file_location("publish_directory", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
 
-if TURSO_DIRECTORY_URL="https://fuzzy-directory-demo.turso.io/" \
+sentencias = mod.construir_sentencias(sys.argv[2])
+assert mod.sql_desde(sentencias) == pathlib.Path(sys.argv[3]).read_text(encoding="utf-8")
+
+capturado = {}
+
+
+class Respuesta(io.BytesIO):
+    status = 200
+
+
+def opener(peticion, timeout=0):
+    capturado["url"] = peticion.full_url
+    capturado["metodo"] = peticion.get_method()
+    capturado["auth"] = peticion.get_header("Authorization")
+    capturado["tipo"] = peticion.get_header("Content-type")
+    capturado["cuerpo"] = json.loads(peticion.data.decode("utf-8"))
+    return Respuesta(
+        json.dumps(
+            {"baton": None, "results": [{"type": "ok"} for _ in sentencias]}
+        ).encode("utf-8")
+    )
+
+
+mod.publicar(
+    "libsql://fuzzy-directory-demo.turso.io",
+    "token-de-prueba",
+    sentencias,
+    opener=opener,
+)
+assert capturado["url"] == "https://fuzzy-directory-demo.turso.io/v2/pipeline", capturado
+assert capturado["metodo"] == "POST", capturado
+assert capturado["auth"] == "Bearer token-de-prueba", capturado
+assert capturado["tipo"] == "application/json", capturado
+assert capturado["cuerpo"]["baton"] is None
+peticiones = capturado["cuerpo"]["requests"]
+assert len(peticiones) == len(sentencias)
+assert all(p.get("type") == "execute" for p in peticiones)
+assert [p["stmt"]["sql"] for p in peticiones] == sentencias
+
+
+class RespuestaError(io.BytesIO):
+    status = 200
+
+
+def opener_error(peticion, timeout=0):
+    return RespuestaError(
+        json.dumps(
+            {
+                "baton": None,
+                "results": [
+                    {"type": "ok"},
+                    {"type": "error", "error": {"message": "boom"}},
+                ]
+                + [{"type": "ok"} for _ in sentencias[2:]],
+            }
+        ).encode("utf-8")
+    )
+
+
+try:
+    mod.publicar(
+        "libsql://fuzzy-directory-demo.turso.io",
+        "token-de-prueba",
+        sentencias,
+        opener=opener_error,
+    )
+    raise AssertionError("se aceptó una respuesta con error de Turso")
+except mod.PublicacionError as error:
+    assert "boom" in str(error), error
+
+
+for mala_url in (
+    "libsql://evil.example",
+    "https://fuzzy-directory-demo.turso.io",
+    "libsql://fuzzy-directory-demo.turso.io?authToken=x",
+):
+    try:
+        mod.publicar(mala_url, "token-de-prueba", sentencias, opener=opener)
+        raise AssertionError(f"se aceptó URL inválida: {mala_url}")
+    except mod.PublicacionError:
+        pass
+PY
+
+if TURSO_DIRECTORY_URL="libsql://fuzzy-directory-demo.turso.io" \
     TURSO_DATABASE_TOKEN="" \
-    TURSO="$TMP/turso-url-publish" \
     "$ROOT/tools/publish-directory.sh" --archivo "$TMP/clinicas.json" >/dev/null 2>&1; then
     fallar "se publicó una URL sin token"
 fi
 
+if TURSO_DIRECTORY_URL="libsql://fuzzy-directory-demo.turso.io" \
+    TURSO_DATABASE_TOKEN="token con espacios" \
+    "$ROOT/tools/publish-directory.sh" --archivo "$TMP/clinicas.json" >/dev/null 2>&1; then
+    fallar "se aceptó un token con caracteres inválidos"
+fi
+
 if TURSO_DIRECTORY_URL="https://evil.example" \
     TURSO_DATABASE_TOKEN="token-de-prueba" \
-    TURSO="$TMP/turso-url-publish" \
     "$ROOT/tools/publish-directory.sh" --archivo "$TMP/clinicas.json" >/dev/null 2>&1; then
     fallar "se aceptó una URL de directorio fuera de Turso"
+fi
+
+if TURSO_DIRECTORY_URL="" \
+    TURSO_DATABASE_TOKEN="token-de-prueba" \
+    "$ROOT/tools/publish-directory.sh" --archivo "$TMP/clinicas.json" >/dev/null 2>&1; then
+    fallar "se publicó sin URL de directorio"
 fi
 
 
