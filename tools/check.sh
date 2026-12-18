@@ -67,6 +67,9 @@ done
 printf '== secretos ==\n'
 "$ROOT/tools/scan-secrets.sh"
 
+printf '== scripts operativos ==\n'
+"$ROOT/tools/test-tools.sh"
+
 printf '== simulacro de reversión ==\n'
 FUZZY_ADMIN="$ROOT/build/fuzzy_admin/fuzzy-admin" "$ROOT/tools/rollback-drill.sh"
 

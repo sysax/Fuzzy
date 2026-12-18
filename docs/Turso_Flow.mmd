@@ -1,0 +1,43 @@
+%% Arquitectura vigente desde el 2026-10-23.
+%% Reemplaza al diagrama anterior (Móvil --> Turso directo + P2P), que no era
+%% implementable: Turso autoriza por base, tabla y acción, nunca por fila.
+%% Ver docs/PLAN.md y docs/enmienda-01-portal-por-cliente.md.
+
+graph TD
+    App["App del dueño<br/>SQLite local · caché cifrada"]
+    AppNueva["App sin portal<br/>primera visita"]
+    Nodo["Nodo de la clínica<br/>fuzzy_desktop<br/>SQLite completo · outbox · proyector"]
+    Imagenes[("Imágenes clínicas<br/>solo en disco local")]
+
+    subgraph Turso["Turso — única pieza compartida"]
+        Directorio[("fuzzy-directory<br/>público · solo lectura")]
+        subgraph Grupo["Grupo Turso de la clínica A"]
+            Clinica[("fuzzy-clinic-A<br/>todo el dominio de la sede")]
+            Buzon[("fuzzy-inbox-A<br/>altas · solo inserción")]
+            Portal[("fuzzy-portal-cuenta<br/>solo datos del dueño")]
+        end
+    end
+
+    Nodo -->|push · token de grupo| Clinica
+    Clinica -->|pull · token de grupo| Nodo
+    Nodo -->|proyecta| Portal
+    Portal -->|solicitudes de cita| Nodo
+    Nodo -->|consume altas| Buzon
+    Nodo --- Imagenes
+
+    App -->|lee con token de SU portal| Portal
+    App -->|inserta solicitud| Portal
+    AppNueva -->|lee| Directorio
+    AppNueva -->|inserta alta| Buzon
+
+    classDef nodo stroke:#818cf8,fill:#eef2ff
+    classDef dato stroke:#fb923c,fill:#fff7ed
+    classDef app stroke:#2dd4bf,fill:#f0fdfa
+    classDef local stroke:#4ade80,fill:#f0fdf4
+    classDef publico stroke:#a78bfa,fill:#f5f3ff
+
+    class Nodo nodo
+    class Clinica,Buzon,Portal dato
+    class App,AppNueva app
+    class Imagenes local
+    class Directorio publico

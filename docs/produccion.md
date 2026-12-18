@@ -29,24 +29,74 @@ producción. El diseño de fondo está en [`PLAN.md`](PLAN.md); los entornos, en
 |---|---|---|---|
 | Local | Desarrollo y pruebas | Fixtures, nunca datos reales | Cualquiera |
 | Staging | Ensayo de runbooks y migraciones | Datos sintéticos | CI y operador |
-| Producción | Sede real | Datos clínicos | Operador con aprobación |
+| Producción | Sede real | Datos clínicos | Operador con autoaprobación documentada (§2.1) |
 
 En GitHub, el entorno `production` debe configurarse **antes del primer
 despliegue** con estas reglas (Settings → Environments → production):
 
-- **Required reviewers:** al menos una persona distinta de quien dispara el
-  workflow. Sin autoaprobación.
+- **Required reviewers:** no se configuran mientras el equipo sea una sola
+  persona (D9). La aprobación es la autoaprobación documentada de §2.1. Si se
+  incorpora una segunda persona, activar revisores obligatorios y
+  `Prevent self-review`, y retirar la autoaprobación.
 - **Deployment branches:** solo `main`.
 - **Environment secrets:** `TURSO_DATABASE_TOKEN` con el token de la base que
-  se va a migrar. No se define a nivel de repositorio.
-- **Wait timer:** opcional; si se usa, deja margen para cancelar.
+  se va a migrar, y `TURSO_API_TOKEN` (scope mínimo) para que
+  `tools/turso-url.sh` resuelva el hostname real y lo normalice a
+  `libsql://...turso.io` (la CLI devuelve `turso://` en bases nuevas y Atlas
+  no acepta ese esquema). No se definen a nivel de repositorio. Si se pasa el
+  input `url`, `TURSO_API_TOKEN` no hace falta.
+- **Wait timer:** 15 minutos en `production`; deja margen para cancelar antes
+  de que el job toque datos reales.
 
 El entorno `staging` puede ser más laxo, pero también debe tener su propio
-secreto `TURSO_DATABASE_TOKEN`. Los secretos de un entorno no están
-disponibles para el otro.
+secreto `TURSO_DATABASE_TOKEN` y `TURSO_API_TOKEN`. Los secretos de un entorno
+no están disponibles para el otro.
 
 > La configuración de entornos y secretos es externa al repositorio. El
 > workflow solo la exige; no la crea.
+
+Registro al 2026-12-18: los entornos `staging` y `production` existen con
+política de rama `main`; `production` tiene `wait_timer` de 15 minutos. Queda
+pendiente cargar `TURSO_DATABASE_TOKEN` y `TURSO_API_TOKEN` en cada entorno con
+los tokens reales de Turso.
+
+### 2.1 Autoaprobación documentada
+
+Al ser una sola persona no hay revisor independiente. El riesgo residual se
+acepta y se compensa con este procedimiento, obligatorio en cada despliegue de
+producción:
+
+1. **Simulación primero:** ejecutar `deploy.yml` con `aplicar=false` y revisar
+   `migrate status` + `--dry-run`. Nunca aplicar en el primer disparo.
+2. **Respaldo verificado:** local y Turso, con `.sha256` y verificación
+   (`fuzzy-admin verificar` / `sha256sum -c`) dentro de las 24 h previas.
+3. **Ventana y espera:** desplegar en horario acordado, nunca al cierre del
+   día ni un viernes; respetar el `wait timer` de 15 min de `production`.
+4. **Checklist firmado:** copiar la lista de §9 con fecha, hora, versión y
+   resultado.
+5. **Evidencia:** guardar la salida del workflow o una grabación de terminal.
+6. **Verificación posterior:** `fuzzy-admin estado`, inicio de sesión real,
+   sync, portal y una operación de lectura/escritura.
+7. **Reversión lista:** respaldo previo identificado y simulacro de
+   restauración vigente; si falla la verificación, restaurar y detener.
+8. **Registro:** anotar versión, fecha, responsable y resultado en
+   [`registro-clinicas.md`](registro-clinicas.md).
+9. **Token:** solo en el secreto del entorno de GitHub; nunca en la laptop.
+10. **Revisión futura:** si aparece una segunda persona, activar
+    `Required reviewers` + `Prevent self-review` y retirar la autoaprobación.
+
+La publicación automática del directorio
+([`.github/workflows/publish-directory.yml`](../.github/workflows/publish-directory.yml))
+usa el mismo entorno `production` y su `wait timer` de 15 min, pero no exige
+este checklist: solo reemplaza el espejo público derivado de
+`directory/clinicas.json`, no toca bases de clínicas y se revierte
+integrando el JSON anterior. Antes de publicar valida el JSON y genera el SQL
+escapado con `--dry-run`; una publicación manual con
+`tools/publish-directory.sh` sí se trata como el resto de cambios de
+producción.
+
+Riesgo residual aceptado: un error humano no lo detecta otra persona. Se
+mitiga con staging, respaldo y reversión, no con la aprobación.
 
 ## 3. Secretos
 
@@ -126,8 +176,9 @@ publica el directorio.
 
 1. Añadir la sede a `directory/clinicas.json` con el `inbox_url` y el
    `inbox_token` reales.
-2. Publicar el directorio con `tools/publish-directory.sh` (o dejar que CI lo
-   publique desde `main`).
+2. Publicar el directorio con `tools/publish-directory.sh --dry-run` (revisar
+   el SQL escapado) y después sin `--dry-run`; o dejar que
+   `.github/workflows/publish-directory.yml` lo publique al integrar en `main`.
 3. Programar `tools/backup.sh --turso fuzzy-clinic-<slug>` y
    `tools/backup.sh --db <AppDataLocation>/FuzzyCloud/clinica.db`.
 4. Registrar la sede en [`registro-clinicas.md`](registro-clinicas.md) con
@@ -139,7 +190,7 @@ publica el directorio.
 feature/* → PR → CI (schema, qt, portal, imagenes, desktop, movil, clinico,
                     produccion, contract) → revisión → merge a main
   → workflow "Desplegar esquema" (manual, dry-run por defecto)
-  → aprobación del entorno production
+  → autoaprobación documentada del entorno production (§2.1)
   → aplicar esquema
   → runbook de la sede (nodo y portales)
   → verificación y registro
@@ -158,9 +209,11 @@ gh workflow run deploy.yml \
   -f aplicar=false
 ```
 
-Pasos del workflow: valida el destino, muestra `migrate status`, ejecuta
-`migrate apply --dry-run`, aplica solo si `aplicar=true` y vuelve a mostrar el
-estado. La aprobación del entorno ocurre antes de ejecutar los pasos.
+Pasos del workflow: valida el destino, resuelve la URL real con
+`tools/turso-url.sh` (a partir de `TURSO_API_TOKEN`, salvo que se pase el input
+`url`), muestra `migrate status`, ejecuta `migrate apply --dry-run`, aplica
+solo si `aplicar=true` y vuelve a mostrar el estado. La ventana de
+autoaprobación del entorno ocurre antes de ejecutar los pasos.
 
 Reglas:
 
@@ -301,7 +354,9 @@ staging se ejecutan **antes** del alta real; los de producción, en la sede.
 - [ ] `tools/rollback-drill.sh` correcto.
 - [ ] Ensayo del runbook del máster en staging, con evidencia.
 - [ ] Ensayo del runbook del portal en staging, con evidencia.
-- [ ] Entorno `production` con revisores, rama `main` y secreto propio.
+- [ ] Entorno `production` con rama `main`, wait timer de 15 min, secreto
+  propio y autoaprobación documentada (§2.1).
+- [ ] Respaldo previo verificado y plan de reversión revisado.
 
 **Alta**
 
@@ -325,7 +380,8 @@ staging se ejecutan **antes** del alta real; los de producción, en la sede.
 
 ## 10. Lo que no se automatiza
 
-- La aprobación del entorno y la revisión humana del despliegue.
+- La autoaprobación documentada del entorno y la revisión humana del
+  despliegue.
 - El bootstrap y la verificación en la sede.
 - La ejecución del runbook en staging con datos sintéticos.
 - La rotación de tokens del nodo y de los portales.

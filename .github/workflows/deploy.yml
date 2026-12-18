@@ -4,9 +4,13 @@ name: Desplegar esquema
 #
 # El job toma el entorno de `inputs.entorno`; GitHub resuelve el secreto
 # `TURSO_DATABASE_TOKEN` del entorno correspondiente. En `production` el
-# entorno debe exigir revisores y limitar las ramas a `main` (ver
-# docs/produccion.md). El valor por defecto es una simulación: hay que marcar
-# `aplicar` para escribir.
+# entorno limita las ramas a `main` y aplica la autoaprobación documentada
+# (docs/produccion.md §2.1). El valor por defecto es una simulación: hay que
+# marcar `aplicar` para escribir.
+#
+# La URL real de la base se resuelve con `tools/turso-url.sh` usando
+# `TURSO_API_TOKEN` (scope mínimo) o se recibe en el input `url`. Nunca se
+# construye `libsql://<nombre>` a mano.
 #
 # Los másters de clínica no se actualizan desde aquí: cada sede sigue su
 # runbook (docs/runbook-master.md). Este workflow aplica esquema a una base
@@ -35,6 +39,11 @@ on:
         description: Nombre exacto de la base Turso
         required: true
         type: string
+      url:
+        description: URL libsql:// real (opcional; si se omite se resuelve con la CLI)
+        required: false
+        type: string
+        default: ''
       aplicar:
         description: Si es false solo se ejecuta la simulación
         required: true
@@ -58,17 +67,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Instalar Atlas
+      - name: Instalar Atlas y Turso CLI
         run: |
+          set -euo pipefail
           curl -sSfL https://atlasbinaries.com/atlas/atlas-community-linux-amd64-v1.3.0 \
             -o "$RUNNER_TEMP/atlas"
           chmod +x "$RUNNER_TEMP/atlas"
+          mkdir -p "$RUNNER_TEMP/turso-cli"
+          curl -sSfL \
+            https://github.com/tursodatabase/turso-cli/releases/download/v1.0.34/turso-cli_Linux_x86_64.tar.gz \
+            -o "$RUNNER_TEMP/turso.tar.gz"
+          tar -xzf "$RUNNER_TEMP/turso.tar.gz" -C "$RUNNER_TEMP/turso-cli"
+          chmod +x "$RUNNER_TEMP/turso-cli/turso"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/turso-cli" >> "$GITHUB_PATH"
 
       - name: Validar destino
+        id: destino
         env:
           TOKEN: ${{ secrets.TURSO_DATABASE_TOKEN }}
+          API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
           BASE: ${{ inputs.base }}
+          URL_INPUT: ${{ inputs.url }}
           COMPONENTE: ${{ inputs.componente }}
         run: |
           set -euo pipefail
@@ -77,6 +97,9 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$TOKEN"
+          if [[ -n "${API_TOKEN:-}" ]]; then
+            echo "::add-mask::$API_TOKEN"
+          fi
           if [[ ! "$BASE" =~ ^fuzzy-[a-z0-9-]+$ ]]; then
             echo "Nombre de base inválido: $BASE" >&2
             exit 1
@@ -85,56 +108,69 @@ jobs:
             clinic|portal|inbox|directory) ;;
             *) echo "Componente inválido: $COMPONENTE" >&2; exit 1 ;;
           esac
-          echo "Destino confirmado: $BASE ($COMPONENTE) en ${{ inputs.entorno }}."
+          if [[ -n "${URL_INPUT:-}" ]]; then
+            DB_URL="$("$PWD/tools/turso-url.sh" --validar "$URL_INPUT")"
+          else
+            if [[ -z "${API_TOKEN:-}" ]]; then
+              echo "Falta TURSO_API_TOKEN en el entorno (o indica el input url)." >&2
+              exit 1
+            fi
+            export TURSO_API_TOKEN="$API_TOKEN"
+            DB_URL="$("$PWD/tools/turso-url.sh" "$BASE")"
+          fi
+          echo "db_url=$DB_URL" >> "$GITHUB_OUTPUT"
+          echo "Destino confirmado: $BASE ($COMPONENTE) en ${{ inputs.entorno }} -> $DB_URL."
 
       - name: Estado actual
         env:
           TOKEN: ${{ secrets.TURSO_DATABASE_TOKEN }}
-          BASE: ${{ inputs.base }}
           COMPONENTE: ${{ inputs.componente }}
+          DB_URL: ${{ steps.destino.outputs.db_url }}
         run: |
           set -euo pipefail
           atlas migrate status \
             --dir "file://$PWD/db/migrations/$COMPONENTE" \
-            --url "libsql://$BASE?authToken=$TOKEN"
+            --url "${DB_URL}?authToken=$TOKEN"
 
       - name: Simulación
         env:
           TOKEN: ${{ secrets.TURSO_DATABASE_TOKEN }}
-          BASE: ${{ inputs.base }}
           COMPONENTE: ${{ inputs.componente }}
+          DB_URL: ${{ steps.destino.outputs.db_url }}
         run: |
           set -euo pipefail
           atlas migrate apply \
             --dir "file://$PWD/db/migrations/$COMPONENTE" \
-            --url "libsql://$BASE?authToken=$TOKEN" \
+            --url "${DB_URL}?authToken=$TOKEN" \
             --dry-run
 
       - name: Aplicar
         if: ${{ inputs.aplicar }}
         env:
           TOKEN: ${{ secrets.TURSO_DATABASE_TOKEN }}
-          BASE: ${{ inputs.base }}
           COMPONENTE: ${{ inputs.componente }}
+          DB_URL: ${{ steps.destino.outputs.db_url }}
         run: |
           set -euo pipefail
           atlas migrate apply \
             --dir "file://$PWD/db/migrations/$COMPONENTE" \
-            --url "libsql://$BASE?authToken=$TOKEN"
+            --url "${DB_URL}?authToken=$TOKEN"
 
       - name: Estado final
         env:
           TOKEN: ${{ secrets.TURSO_DATABASE_TOKEN }}
-          BASE: ${{ inputs.base }}
           COMPONENTE: ${{ inputs.componente }}
+          BASE: ${{ inputs.base }}
+          DB_URL: ${{ steps.destino.outputs.db_url }}
         run: |
           set -euo pipefail
           atlas migrate status \
             --dir "file://$PWD/db/migrations/$COMPONENTE" \
-            --url "libsql://$BASE?authToken=$TOKEN"
+            --url "${DB_URL}?authToken=$TOKEN"
           {
             echo "### Despliegue ${{ inputs.entorno }}"
             echo "- Base: \`$BASE\`"
+            echo "- URL: \`$DB_URL\`"
             echo "- Esquema: \`$COMPONENTE\`"
             echo "- Aplicado: \`${{ inputs.aplicar }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

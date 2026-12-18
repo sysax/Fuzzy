@@ -35,34 +35,36 @@ env "directory" {
   }
 }
 
-# Entornos remotos (Fase 2). La URL y el token se inyectan por CLI
-# (`--url "libsql://<db>?authToken=<token>"` con TURSO_DATABASE_TOKEN_*), de
-# modo que aquí no se escriben credenciales.
+# Entornos remotos de staging (Fase 0/2). La URL real de cada base se resuelve
+# con `tools/turso-url.sh` y se inyecta por CLI
+# (`--url "$(tools/turso-url.sh <base>)?authToken=<token>"`). Los valores de
+# abajo son marcadores: sin `--url` no sirven porque Turso usa un hostname
+# propio por base.
 # Producción se incorpora en la fase 10 (ver docs/PLAN.md §10).
 
 env "staging-clinic" {
-  url = "libsql://fuzzy-staging-clinic"
+  url = "libsql://fuzzy-clinic-staging-1"
   migration {
     dir = "file://db/migrations/clinic"
   }
 }
 
 env "staging-portal" {
-  url = "libsql://fuzzy-staging-portal"
+  url = "libsql://fuzzy-portal-staging"
   migration {
     dir = "file://db/migrations/portal"
   }
 }
 
 env "staging-inbox" {
-  url = "libsql://fuzzy-staging-inbox"
+  url = "libsql://fuzzy-inbox-staging-1"
   migration {
     dir = "file://db/migrations/inbox"
   }
 }
 
 env "staging-directory" {
-  url = "libsql://fuzzy-staging-directory"
+  url = "libsql://fuzzy-directory"
   migration {
     dir = "file://db/migrations/directory"
   }

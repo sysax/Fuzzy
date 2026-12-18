@@ -251,6 +251,9 @@ jobs:
       - name: Simulacro de reversión
         run: tools/rollback-drill.sh
 
+      - name: Scripts operativos
+        run: tools/test-tools.sh
+
       - name: Puerta de secretos
         run: tools/scan-secrets.sh
 

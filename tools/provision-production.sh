@@ -13,10 +13,10 @@
 #       --ciudad Bogotá --confirmar-produccion
 #   tools/provision-production.sh --slug aurora --nombre "Clínica Aurora" --dry-run
 #
-# Requisitos:
-#   · Turso CLI autenticada como dueña de la cuenta de la clínica (D18)
-#   · Atlas (ATLAS, PATH o .tools/bin/atlas)
-#   · Token de plataforma solo para crear; el nodo recibe el token del grupo.
+# Preparación:
+#   · Operador autenticado (`turso auth login` o `TURSO_API_TOKEN`).
+#   · Las URLs reales se resuelven con tools/turso-url.sh; el token de grupo se
+#     escribe una sola vez en un archivo 0600 fuera de Git.
 
 set -euo pipefail
 
@@ -99,8 +99,10 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
     printf '  turso db create %s --group %s --wait\n' "$CLINICA_DB" "$GRUPO"
     printf '  turso db create %s --group %s --wait\n' "$INBOX_DB" "$GRUPO"
     printf '  turso db tokens create %s --group > %s\n' "$CLINICA_DB" "$TOKEN_FILE"
-    printf '  atlas migrate apply --dir file://db/migrations/clinic --url "libsql://%s?authToken=<token>"\n' "$CLINICA_DB"
-    printf '  atlas migrate apply --dir file://db/migrations/inbox --url "libsql://%s?authToken=<token>"\n' "$INBOX_DB"
+    printf '  CLINICA_URL="$(tools/turso-url.sh %s)"\n' "$CLINICA_DB"
+    printf '  INBOX_URL="$(tools/turso-url.sh %s)"\n' "$INBOX_DB"
+    printf '  atlas migrate apply --dir file://db/migrations/clinic --url "${CLINICA_URL}?authToken=<token>"\n'
+    printf '  atlas migrate apply --dir file://db/migrations/inbox --url "${INBOX_URL}?authToken=<token>"\n'
     exit 0
 fi
 
@@ -120,6 +122,9 @@ imprimir_plan
 "$TURSO" db create "$CLINICA_DB" --group "$GRUPO" --wait
 "$TURSO" db create "$INBOX_DB" --group "$GRUPO" --wait
 
+CLINICA_URL="$(TURSO="$TURSO" "$ROOT/tools/turso-url.sh" "$CLINICA_DB")"
+INBOX_URL="$(TURSO="$TURSO" "$ROOT/tools/turso-url.sh" "$INBOX_DB")"
+
 umask 077
 mkdir -p "$(dirname "$TOKEN_FILE")"
 chmod 700 "$(dirname "$TOKEN_FILE")"
@@ -130,10 +135,10 @@ chmod 600 "$TOKEN_FILE"
 printf '== migraciones ==\n'
 "$ATLAS" migrate apply \
     --dir "file://$ROOT/db/migrations/clinic" \
-    --url "libsql://${CLINICA_DB}?authToken=${TOKEN}"
+    --url "${CLINICA_URL}?authToken=${TOKEN}"
 "$ATLAS" migrate apply \
     --dir "file://$ROOT/db/migrations/inbox" \
-    --url "libsql://${INBOX_DB}?authToken=${TOKEN}"
+    --url "${INBOX_URL}?authToken=${TOKEN}"
 
 printf '\nAlta terminada.\n'
 printf 'Siguientes pasos:\n'

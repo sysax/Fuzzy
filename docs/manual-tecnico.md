@@ -177,7 +177,8 @@ tools/check.sh
 `tools/check.sh` reconstruye las cuatro bases de Atlas, valida migraciones,
 configura y compila, ejecuta las 24 suites de `ctest`, pasa `qmllint` sobre
 todas las vistas, comprueba que el binario móvil no contiene tokens de portal,
-escanea secretos y corre el simulacro de reversión.
+escanea secretos, prueba los scripts operativos (`tools/test-tools.sh`) y corre
+el simulacro de reversión.
 
 ### 4.3 Targets y opciones
 
@@ -778,7 +779,9 @@ Incluye:
 4. `qmllint` de escritorio y móvil.
 5. Escaneo del binario móvil en busca de tokens de portal.
 6. `tools/scan-secrets.sh`.
-7. `tools/rollback-drill.sh`.
+7. `tools/test-tools.sh` (URL real de Turso, escapado del directorio y
+   provisionamiento sin hostnames inventados).
+8. `tools/rollback-drill.sh`.
 
 ### 12.4 CI
 
@@ -788,7 +791,9 @@ sync**, **Imágenes**, **Escritorio**, **Móvil**, **Clínico**, **Producción**
 subconjunto de pruebas.
 
 `.github/workflows/deploy.yml` es manual, con entornos `staging` y
-`production`, y por defecto hace `aplicar=false` (dry-run).
+`production`, y por defecto hace `aplicar=false` (dry-run). El directorio se
+publica con `.github/workflows/publish-directory.yml` (o
+`tools/publish-directory.sh --dry-run` y después sin `--dry-run`).
 
 ---
 
@@ -800,11 +805,13 @@ subconjunto de pruebas.
 |---|---|---|---|
 | Local | Desarrollo y pruebas | Fixtures | Cualquiera |
 | Staging | Ensayo de runbooks | Sintéticos | CI y operador |
-| Producción | Sede real | Clínicos | Operador con aprobación |
+| Producción | Sede real | Clínicos | Operador con autoaprobación documentada (§2.1) |
 
-El entorno `production` de GitHub exige revisores distintos de quien dispara,
-rama `main` y su propio secreto `TURSO_DATABASE_TOKEN`. La configuración es
-externa al repositorio.
+El entorno `production` de GitHub limita las ramas a `main`, tiene un wait timer
+de 15 minutos, su propio secreto `TURSO_DATABASE_TOKEN` (y `TURSO_API_TOKEN`
+para resolver la URL real) y aplica la autoaprobación documentada de
+[`produccion.md`](produccion.md) §2.1 mientras el equipo sea una sola persona.
+La configuración es externa al repositorio.
 
 ### 13.2 Alta de una clínica
 
@@ -835,9 +842,11 @@ gh workflow run deploy.yml \
   -f aplicar=false
 ```
 
-El workflow valida el destino, muestra `migrate status`, ejecuta
-`migrate apply --dry-run`, aplica solo si `aplicar=true` y vuelve a mostrar el
-estado. Una base por ejecución; no se encadenan sedes.
+El workflow resuelve la URL real con `tools/turso-url.sh` (a partir de
+`TURSO_API_TOKEN` o del input `url`), la normaliza a `libsql://` para Atlas,
+valida el destino, muestra `migrate status`, ejecuta `migrate apply --dry-run`,
+aplica solo si `aplicar=true` y vuelve a mostrar el estado. Una base por
+ejecución; no se encadenan sedes.
 
 ### 13.4 Nodo local
 

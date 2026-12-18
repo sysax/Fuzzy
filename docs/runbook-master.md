@@ -136,8 +136,8 @@ Si algo falla: detener el alta, no borrar datos y escalar con la salida de
 
 ### 4.3 Producción
 
-1. Aplicar el esquema remoto con `deploy.yml` en `production` (aprobación del
-   entorno, `aplicar=false` y luego `aplicar=true`).
+1. Aplicar el esquema remoto con `deploy.yml` en `production` (ventana de
+   autoaprobación documentada, `aplicar=false` y luego `aplicar=true`).
 2. Cerrar el escritorio del nodo.
 3. Instalar la versión nueva.
 4. Abrir el escritorio: aplica las migraciones embebidas.
