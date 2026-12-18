@@ -1,12 +1,14 @@
 name: Publicar directorio
 
 # Publica directory/clinicas.json en la base Turso del directorio público.
-# Corre al integrar cambios en `main` que toquen el directorio o el script, y
-# también a mano. El entorno `production` es el protegido de docs/produccion.md
-# §2 (rama `main`, wait timer y autoaprobación documentada §2.1).
+# Corre al integrar cambios en `main` que toquen el directorio y también a
+# mano. Mientras no exista la primera sede real, publica en el entorno
+# `staging`; al pasar a producción se cambia `environment` a `production`.
 #
-# Usa `TURSO_API_TOKEN` del entorno para que la CLI resuelva y abra la base;
-# `TURSO_DIRECTORY_DB` permite cambiar el nombre (default `fuzzy-directory`).
+# Usa `TURSO_DIRECTORY_URL` (variable de entorno) y `TURSO_DIRECTORY_TOKEN`
+# (secreto con un token de base limitado a `fuzzy-directory`). No necesita
+# `TURSO_API_TOKEN`: así el CI no recibe un token de organización ni un token
+# de grupo que alcance las bases de clínicas.
 
 on:
   push:
@@ -34,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
-      name: production
+      name: staging
     steps:
       - uses: actions/checkout@v4
 
@@ -57,13 +59,18 @@ jobs:
       - name: Publicar
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
         env:
-          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+          TURSO_DIRECTORY_URL: ${{ vars.TURSO_DIRECTORY_URL }}
+          TURSO_DATABASE_TOKEN: ${{ secrets.TURSO_DIRECTORY_TOKEN }}
           TURSO_DIRECTORY_DB: fuzzy-directory
           TURSO: ${{ runner.temp }}/turso-cli/turso
         run: |
           set -euo pipefail
-          if [[ -z "${TURSO_API_TOKEN:-}" ]]; then
-            echo "Falta el secreto TURSO_API_TOKEN en el entorno production." >&2
+          if [[ -z "${TURSO_DIRECTORY_URL:-}" ]]; then
+            echo "Falta la variable TURSO_DIRECTORY_URL en el entorno." >&2
+            exit 1
+          fi
+          if [[ -z "${TURSO_DATABASE_TOKEN:-}" ]]; then
+            echo "Falta el secreto TURSO_DIRECTORY_TOKEN en el entorno." >&2
             exit 1
           fi
           tools/publish-directory.sh

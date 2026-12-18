@@ -40,25 +40,33 @@ despliegue** con estas reglas (Settings → Environments → production):
   `Prevent self-review`, y retirar la autoaprobación.
 - **Deployment branches:** solo `main`.
 - **Environment secrets:** `TURSO_DATABASE_TOKEN` con el token de la base que
-  se va a migrar, y `TURSO_API_TOKEN` (scope mínimo) para que
+  se va a migrar, `TURSO_DIRECTORY_TOKEN` (token de base limitado a
+  `fuzzy-directory`) y `TURSO_API_TOKEN` (scope mínimo) para que
   `tools/turso-url.sh` resuelva el hostname real y lo normalice a
   `libsql://...turso.io` (la CLI devuelve `turso://` en bases nuevas y Atlas
   no acepta ese esquema). No se definen a nivel de repositorio. Si se pasa el
   input `url`, `TURSO_API_TOKEN` no hace falta.
+- **Environment variables:** `TURSO_DIRECTORY_URL` con la URL real
+  `libsql://` de la base del directorio; la usa `publish-directory.yml` con
+  `TURSO_DIRECTORY_TOKEN` y un token de base que no abre bases de clínicas.
 - **Wait timer:** 15 minutos en `production`; deja margen para cancelar antes
   de que el job toque datos reales.
 
-El entorno `staging` puede ser más laxo, pero también debe tener su propio
-secreto `TURSO_DATABASE_TOKEN` y `TURSO_API_TOKEN`. Los secretos de un entorno
-no están disponibles para el otro.
+El entorno `staging` usa un grupo dedicado `fuzzy-staging` (sin datos reales)
+con su propio secreto `TURSO_DATABASE_TOKEN` (token de grupo de staging),
+`TURSO_DIRECTORY_TOKEN`, variable `TURSO_DIRECTORY_URL` y sin
+`TURSO_API_TOKEN` de organización. Los secretos de un entorno no están
+disponibles para el otro.
 
 > La configuración de entornos y secretos es externa al repositorio. El
 > workflow solo la exige; no la crea.
 
 Registro al 2026-12-18: los entornos `staging` y `production` existen con
-política de rama `main`; `production` tiene `wait_timer` de 15 minutos. Queda
-pendiente cargar `TURSO_DATABASE_TOKEN` y `TURSO_API_TOKEN` en cada entorno con
-los tokens reales de Turso.
+política de rama `main`; `production` tiene `wait_timer` de 15 minutos.
+`staging` ya tiene cargados `TURSO_DATABASE_TOKEN` (grupo `fuzzy-staging`),
+`TURSO_DIRECTORY_TOKEN` (base `fuzzy-directory`) y `TURSO_DIRECTORY_URL`;
+`production` queda pendiente de cargar sus secretos y variable con los tokens
+reales.
 
 ### 2.1 Autoaprobación documentada
 
@@ -87,13 +95,16 @@ producción:
 
 La publicación automática del directorio
 ([`.github/workflows/publish-directory.yml`](../.github/workflows/publish-directory.yml))
-usa el mismo entorno `production` y su `wait timer` de 15 min, pero no exige
-este checklist: solo reemplaza el espejo público derivado de
-`directory/clinicas.json`, no toca bases de clínicas y se revierte
-integrando el JSON anterior. Antes de publicar valida el JSON y genera el SQL
-escapado con `--dry-run`; una publicación manual con
-`tools/publish-directory.sh` sí se trata como el resto de cambios de
-producción.
+se trata como cambio de producción cuando apunta al entorno `production`, con
+su `wait timer` de 15 min, pero no exige este checklist: solo reemplaza el
+espejo público derivado de `directory/clinicas.json`, no toca bases de
+clínicas y se revierte integrando el JSON anterior. Antes de publicar valida
+el JSON y genera el SQL escapado con `--dry-run`; usa un token de base
+limitado a `fuzzy-directory`, nunca un token de grupo. Mientras el directorio
+solo contenga sedes sintéticas, el workflow apunta al entorno `staging`; al
+publicar la primera sede real se cambia a `production`. Una publicación
+manual con `tools/publish-directory.sh` contra producción sí se trata como el
+resto de cambios de producción.
 
 Riesgo residual aceptado: un error humano no lo detecta otra persona. Se
 mitiga con staging, respaldo y reversión, no con la aprobación.

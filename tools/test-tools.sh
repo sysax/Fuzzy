@@ -142,6 +142,39 @@ CAPTURED_SQL="$TMP/capturado.sql" TURSO="$TMP/turso-publish" \
 diff -u "$TMP/directorio.sql" "$TMP/capturado.sql" \
     || fallar "la ejecución real no envió el SQL esperado"
 
+# La ruta de CI usa URL + token de base del directorio, sin depender de TURSO_API_TOKEN.
+cat > "$TMP/turso-url-publish" <<'SH'
+#!/usr/bin/env bash
+if [[ "${1:-}" != "db" || "${2:-}" != "shell" ]]; then
+    printf 'Argumentos inesperados para turso: %s\n' "$*" >&2
+    exit 2
+fi
+printf '%s\n' "${3:-}" > "$CAPTURED_URL"
+SH
+chmod +x "$TMP/turso-url-publish"
+CAPTURED_URL="$TMP/url-destino" \
+TURSO_DIRECTORY_URL="https://fuzzy-directory-demo.turso.io/" \
+TURSO_DATABASE_TOKEN="token-de-prueba" \
+TURSO="$TMP/turso-url-publish" \
+    "$ROOT/tools/publish-directory.sh" --archivo "$TMP/clinicas.json" >/dev/null
+grep -Fx "libsql://fuzzy-directory-demo.turso.io?authToken=token-de-prueba" \
+    "$TMP/url-destino" >/dev/null \
+    || fallar "la ruta URL+token no construyó el destino esperado"
+
+if TURSO_DIRECTORY_URL="https://fuzzy-directory-demo.turso.io/" \
+    TURSO_DATABASE_TOKEN="" \
+    TURSO="$TMP/turso-url-publish" \
+    "$ROOT/tools/publish-directory.sh" --archivo "$TMP/clinicas.json" >/dev/null 2>&1; then
+    fallar "se publicó una URL sin token"
+fi
+
+if TURSO_DIRECTORY_URL="https://evil.example" \
+    TURSO_DATABASE_TOKEN="token-de-prueba" \
+    TURSO="$TMP/turso-url-publish" \
+    "$ROOT/tools/publish-directory.sh" --archivo "$TMP/clinicas.json" >/dev/null 2>&1; then
+    fallar "se aceptó una URL de directorio fuera de Turso"
+fi
+
 
 cat > "$TMP/mala.json" <<'JSON'
 {"clinicas": [{"uuid": "no-es-un-uuid", "nombre": "X", "inbox_url": "https://x", "inbox_token": "t"}]}
@@ -161,5 +194,14 @@ fi
 if ! grep -q 'turso-url.sh' <<<"$plan"; then
     fallar "el plan de provisión no indica cómo resolver la URL real"
 fi
+
+plan="$("$ROOT/tools/provision-clinic.sh" --group fuzzy-staging --slug staging-1 \
+    --directorio --dry-run)"
+grep -q 'turso db create fuzzy-clinic-staging-1 --group fuzzy-staging --wait' <<<"$plan" \
+    || fallar "el plan de staging no crea la base de clínica en el grupo indicado"
+grep -q 'turso db create fuzzy-directory --group fuzzy-staging --wait' <<<"$plan" \
+    || fallar "el plan de staging no crea el directorio en el grupo indicado"
+grep -q 'secrets/clinic-staging-1.token' <<<"$plan" \
+    || fallar "el plan de staging no deja el token en secrets/"
 
 printf 'Scripts operativos OK.\n'

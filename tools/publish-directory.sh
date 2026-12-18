@@ -10,10 +10,12 @@
 # Uso:
 #   tools/publish-directory.sh [--dry-run] [--archivo <json>]
 #
-# Requisitos:
-#   · Turso CLI en .tools/bin (o en $TURSO) para publicar de verdad
-#   · Variable TURSO_API_TOKEN / sesión de Turso para ejecutar SQL
-#   · Variable TURSO_DIRECTORY_DB o TURSO_DB_STAGING (default: fuzzy-directory)
+# Entorno:
+#   · TURSO_DIRECTORY_URL + TURSO_DATABASE_TOKEN: ruta recomendada para CI.
+#     El token es de base, limitado a `fuzzy-directory` (nunca de grupo).
+#   · TURSO_DIRECTORY_DB (default fuzzy-directory) + TURSO_API_TOKEN o sesión:
+#     resuelve la base por nombre con la CLI.
+#   · TURSO: ruta a la CLI (default .tools/bin/turso).
 #
 # `--dry-run` imprime el SQL escapado sin tocar Turso.
 
@@ -22,11 +24,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TURSO="${TURSO:-$ROOT/.tools/bin/turso}"
 TURSO_DB="${TURSO_DIRECTORY_DB:-${TURSO_DB_STAGING:-fuzzy-directory}}"
+TURSO_URL="${TURSO_DIRECTORY_URL:-}"
+TURSO_TOKEN="${TURSO_DATABASE_TOKEN:-}"
 ARCHIVO="$ROOT/directory/clinicas.json"
 DRY_RUN=0
 
 uso() {
-    sed -n '2,18p' "$0"
+    sed -n '2,20p' "$0"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -144,4 +148,19 @@ if [[ ! -x "$TURSO" ]]; then
     exit 1
 fi
 
-"$TURSO" db shell "$TURSO_DB" "$SQL"
+if [[ -n "$TURSO_URL" ]]; then
+    if [[ -z "$TURSO_TOKEN" ]]; then
+        printf 'Falta TURSO_DATABASE_TOKEN para la URL del directorio.\n' >&2
+        exit 1
+    fi
+    if [[ ! "$TURSO_TOKEN" =~ ^[A-Za-z0-9._~-]+$ ]]; then
+        printf 'El token del directorio tiene caracteres inválidos.\n' >&2
+        exit 1
+    fi
+    URL="$("$ROOT/tools/turso-url.sh" --validar "$TURSO_URL")"
+    DESTINO="${URL}?authToken=${TURSO_TOKEN}"
+else
+    DESTINO="$TURSO_DB"
+fi
+
+"$TURSO" db shell "$DESTINO" "$SQL"

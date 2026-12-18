@@ -808,10 +808,14 @@ publica con `.github/workflows/publish-directory.yml` (o
 | Producción | Sede real | Clínicos | Operador con autoaprobación documentada (§2.1) |
 
 El entorno `production` de GitHub limita las ramas a `main`, tiene un wait timer
-de 15 minutos, su propio secreto `TURSO_DATABASE_TOKEN` (y `TURSO_API_TOKEN`
-para resolver la URL real) y aplica la autoaprobación documentada de
-[`produccion.md`](produccion.md) §2.1 mientras el equipo sea una sola persona.
-La configuración es externa al repositorio.
+de 15 minutos, sus propios secretos `TURSO_DATABASE_TOKEN` y
+`TURSO_DIRECTORY_TOKEN` (token de base limitado a `fuzzy-directory`), la
+variable `TURSO_DIRECTORY_URL` (URL real del directorio) y `TURSO_API_TOKEN`
+para resolver la URL real si no se pasa el input `url`; aplica la
+autoaprobación documentada de [`produccion.md`](produccion.md) §2.1 mientras
+el equipo sea una sola persona. La configuración es externa al repositorio.
+En `staging` el directorio se publica con token de base y el despliegue de
+esquema pasa `url` con la URL resuelta por el operador.
 
 ### 13.2 Alta de una clínica
 
