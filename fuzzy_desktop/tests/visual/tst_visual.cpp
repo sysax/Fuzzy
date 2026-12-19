@@ -9,6 +9,7 @@
 #include "fuzzy/core/PortalBaseStore.h"
 #include "fuzzy/core/PortalProvisioner.h"
 #include "fuzzy/core/PortalTokenService.h"
+#include "fuzzy/core/SecretStore.h"
 #include "fuzzy/core/SqliteExecutor.h"
 #include "fuzzy/core/Uuid.h"
 #include "inventario/InventarioController.h"
@@ -17,6 +18,7 @@
 #include "propietarios/PropietariosController.h"
 #include "session/SessionController.h"
 #include "style/Style.h"
+#include "sync/SyncController.h"
 #include "vinculos/VinculosController.h"
 
 #include <QDate>
@@ -840,6 +842,26 @@ public:
         vinculos_ = std::make_unique<fuzzy::desktop::VinculosController>(
             *db_, *provisioner_, *bases_);
 
+        secretos_ = fuzzy::core::crearSecretStoreEnMemoria();
+        sync_ = std::make_unique<fuzzy::desktop::SyncController>(
+            *db_, *secretos_, bases_.get());
+        QObject::connect(sync_.get(), &fuzzy::desktop::SyncController::sincronizado,
+                         panel_.get(), &fuzzy::desktop::PanelController::cargar);
+        QObject::connect(sesion_.get(),
+                         &fuzzy::desktop::SessionController::sesionCambiada, sync_.get(),
+                         [this] {
+                             const bool activo = sesion_->autenticado()
+                                                 && !sesion_->debeCambiarPassword();
+                             sync_->setPuedeEditar(activo
+                                                   && sesion_->rol() == QStringLiteral("Admin"));
+                             sync_->cargar();
+                             if (activo) {
+                                 sync_->iniciar();
+                             } else {
+                                 sync_->detener();
+                             }
+                         });
+
         if (escenario == Escenario::Demo) {
             sesion_->iniciarSesion(QStringLiteral("elena@aurora.test"),
                                    QStringLiteral("Aurora2026!"));
@@ -865,6 +887,7 @@ public:
         contexto->setContextProperty(QStringLiteral("facturacion"), facturacion_.get());
         contexto->setContextProperty(QStringLiteral("ajustes"), ajustes_.get());
         contexto->setContextProperty(QStringLiteral("vinculos"), vinculos_.get());
+        contexto->setContextProperty(QStringLiteral("sync"), sync_.get());
 
         engine_->setInitialProperties(
             {{QStringLiteral("appVersion"), QStringLiteral("0.1.0")}});
@@ -913,6 +936,8 @@ private:
     std::unique_ptr<fuzzy::desktop::FacturacionController> facturacion_;
     std::unique_ptr<fuzzy::desktop::AjustesController> ajustes_;
     std::unique_ptr<fuzzy::desktop::VinculosController> vinculos_;
+    std::unique_ptr<fuzzy::core::SecretStore> secretos_;
+    std::unique_ptr<fuzzy::desktop::SyncController> sync_;
     std::unique_ptr<QQmlApplicationEngine> engine_;
     QQuickWindow* ventana_ = nullptr;
     DatosDemo demo_;
@@ -1111,6 +1136,10 @@ void VisualTest::modulos()
     ajustes->setProperty("tab", QStringLiteral("equipo"));
     esperar();
     QVERIFY(comparar(ventana->grabWindow(), QStringLiteral("ajustes-equipo")));
+
+    ajustes->setProperty("tab", QStringLiteral("sincronizacion"));
+    esperar();
+    QVERIFY(comparar(ventana->grabWindow(), QStringLiteral("ajustes-sincronizacion")));
 }
 
 // Centros de las entradas de la barra lateral, de arriba abajo. Los delegados

@@ -135,7 +135,32 @@ deja en el buzón, se cuenta como rechazada y no bloquea a las demás.
 Repetir la llamada no crea otra cita: la solicitud ya no está `Pendiente` y el
 uuid de la cita se deriva de la solicitud.
 
-## 6. Gate de la fase
+## 6. Nodo conectado (fase 1 de producción)
+
+`SyncController` (en `fuzzy_desktop/sync/`) orquesta el escritorio contra
+Turso:
+
+1. Lee la configuración no secreta de la tabla `configuracion` (migración
+   `0007`): URLs normalizadas a `libsql://<host>`, organización y `slug`.
+2. Lee los tokens del llavero del sistema (`fuzzy::core::SecretStore`), nunca
+   de SQLite, `QSettings`, archivos ni logs. Claves:
+   `clinic/<uuid>/token`, `clinic/<uuid>/inbox_token`,
+   `clinic/<uuid>/platform_token`, `portal/<uuid>/node_token`.
+3. Ejecuta `SyncEngine::sincronizar()` contra la base de la clínica (con
+   `nodo_uuid` estable en `sync_meta`) y `BuzonService::recolectar()` contra el
+   buzón. La proyección de portales y las solicitudes llegan en la fase 2.
+4. Corre al iniciar sesión y cada 60 s, sin solaparse; también de forma manual
+   desde **Ajustes → Sincronización**. Solo el rol Admin edita la configuración.
+
+Backends de `SecretStore`: Secret Service por D-Bus (Linux), Administrador de
+credenciales (Windows) y memoria para tests. En macOS queda pendiente y falla
+cerrado. Sin llavero disponible, el controlador muestra `Sin llavero`, no
+guarda nada y no intenta sincronizar.
+
+El nodo muestra el estado en la barra superior, los contadores de altas del
+buzón y solicitudes pendientes en el panel, y el detalle en Ajustes.
+
+## 7. Gate de la fase
 
 Las suites que sostienen el gate son:
 
@@ -146,8 +171,13 @@ Las suites que sostienen el gate son:
 | `tst_sync_engine` | dos nodos convergen, LWW, tombstone y reintento idempotente de un lote interrumpido |
 | `tst_solicitud_cita` | ida y vuelta aceptada, rechazo por agenda y una sola cita por solicitud |
 | `tst_buzon_recoleccion` | recolección idempotente, aislamiento por clínica y filas inválidas |
+| `tst_buzon_remoto` | buzón simulado + `BuzonService`; alta consumida una sola vez |
 | `tst_portal_provisioner` | base, esquema, QR, huella y migración perezosa |
-| `tst_migration_runner` | runner embebido y del directorio, idempotente |
+| `tst_migration_runner` | runner embebido y del directorio, idempotente; incluye `0007` |
+| `tst_configuracion` | configuración no secreta, rechazo de secretos y migración `0007` idempotente |
+| `tst_entidades_sync` | toda tabla de `entidadesSync()` tiene `uuid`, `updated_at` y `sync_state` |
+| `tst_secret_store` | llavero en memoria, claves canónicas y backend del sistema fail-closed |
+| `tst_sync_controller` | dos nodos SQLite + controlador: push, pull, buzón, estado, error de red, reintento, sondeo y anti-solapamiento |
 | `tst_file_store` | escritura atómica, permisos y rechazo de rutas inseguras |
 | `tst_mascota_foto` | reencodado, límite de 2 MB y reemplazo sin residuo |
 | `tst_adjuntos_clinicos` | metadatos en el portal y ausencia del binario clínico en Turso |
@@ -156,7 +186,7 @@ Las suites que sostienen el gate son:
 portal. El escaneo cubre todas las tablas y todos los valores de texto, no solo
 las columnas que el proyector conoce.
 
-## 7. Límites conocidos
+## 8. Límites conocidos
 
 - El catálogo de entidades sincronizadas es el de la historia clínica; las
   facturas y el inventario se incorporan cuando sus flujos existan en el

@@ -10,6 +10,18 @@ Item {
 
     property string tab: "clinica"
 
+    function cargarCamposSync() {
+        syncClinicUrl.text = sync.clinicUrl
+        syncInboxUrl.text = sync.inboxUrl
+        syncOrg.text = sync.org
+        syncSlug.text = sync.slug
+    }
+
+    Connections {
+        target: sync
+        function onConfiguracionCambiada() { root.cargarCamposSync() }
+    }
+
     Rectangle {
         anchors.fill: parent
         color: estilo.background
@@ -44,12 +56,13 @@ Item {
             Repeater {
                 model: [
                     { clave: "clinica", texto: qsTr("Clínica") },
-                    { clave: "equipo", texto: qsTr("Equipo") }
+                    { clave: "equipo", texto: qsTr("Equipo") },
+                    { clave: "sincronizacion", texto: qsTr("Sincronización") }
                 ]
 
                 delegate: Rectangle {
                     required property var modelData
-                    width: 130
+                    width: 150
                     height: 38
                     radius: estilo.radiusPill
                     color: root.tab === modelData.clave ? estilo.ink : estilo.surface
@@ -339,6 +352,232 @@ Item {
                 }
             }
         }
+
+        // ── Sincronización ────────────────────────────────────
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 14
+            visible: root.tab === "sincronizacion"
+
+            SectionCard {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 430
+                titulo: qsTr("Estado de la sincronización")
+                subtitulo: qsTr("El nodo empuja sus cambios y recolecta el buzón cada 60 segundos")
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 12
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        StatusChip { estado: sync.estadoTexto }
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Última sincronización: %1").arg(sync.ultimaSync)
+                            font.pixelSize: 12
+                            color: estilo.textSecondary
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Label {
+                        text: qsTr("Pendientes de enviar: %1").arg(sync.pendientes)
+                        font.pixelSize: 12
+                        color: estilo.ink
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Altas recolectadas: %1 · Solicitudes pendientes: %2")
+                              .arg(sync.altasRecolectadas).arg(sync.solicitudesPendientes)
+                        font.pixelSize: 12
+                        color: estilo.textSecondary
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: syncError.implicitHeight + 20
+                        radius: 10
+                        color: estilo.dangerBg
+                        border.width: 1
+                        border.color: "#F7C9CB"
+                        visible: sync.error.length > 0
+
+                        Label {
+                            id: syncError
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            text: sync.error
+                            color: estilo.danger
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: sync.pruebaResultado
+                        font.pixelSize: 12
+                        color: sync.pruebaOk ? estilo.success : estilo.danger
+                        wrapMode: Text.WordWrap
+                        visible: sync.pruebaResultado.length > 0
+                    }
+
+                    Item { Layout.fillHeight: true }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        SecondaryButton {
+                            text: qsTr("Probar conexión")
+                            onClicked: sync.probarConexion()
+                        }
+                        PrimaryButton {
+                            Layout.fillWidth: true
+                            text: sync.sincronizando ? qsTr("Sincronizando…") : qsTr("Sincronizar ahora")
+                            enabled: !sync.sincronizando
+                            onClicked: sync.sincronizarAhora()
+                        }
+                    }
+                }
+            }
+
+            SectionCard {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 620
+                titulo: qsTr("Conexión del nodo")
+                subtitulo: sync.puedeEditar
+                          ? qsTr("Los tokens se guardan en el llavero del sistema, nunca en la base local")
+                          : qsTr("Solo un Admin puede cambiar la configuración de sincronización")
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 10
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: avisoLlavero.implicitHeight + 20
+                        radius: 10
+                        color: estilo.warningBg
+                        border.width: 1
+                        border.color: "#F3DFA8"
+                        visible: !sync.llaveroDisponible
+
+                        Label {
+                            id: avisoLlavero
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            text: qsTr("No hay llavero disponible en este equipo (%1). El nodo no se puede conectar hasta que el sistema ofrezca uno.")
+                                  .arg(sync.nombreLlavero)
+                            color: estilo.warning
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    LabeledField {
+                        id: syncClinicUrl
+                        Layout.fillWidth: true
+                        label: qsTr("URL de la base de la clínica")
+                        placeholder: "libsql://fuzzy-clinic-<slug>.turso.io"
+                        enabled: sync.puedeEditar
+                    }
+
+                    LabeledField {
+                        id: syncInboxUrl
+                        Layout.fillWidth: true
+                        label: qsTr("URL del buzón")
+                        placeholder: "libsql://fuzzy-inbox-<slug>.turso.io"
+                        enabled: sync.puedeEditar
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        LabeledField {
+                            id: syncOrg
+                            Layout.fillWidth: true
+                            label: qsTr("Organización Turso")
+                            placeholder: "etnniasoft"
+                            enabled: sync.puedeEditar
+                        }
+
+                        LabeledField {
+                            id: syncSlug
+                            Layout.fillWidth: true
+                            label: qsTr("Slug de la sede")
+                            placeholder: "aurora"
+                            enabled: sync.puedeEditar
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        LabeledField {
+                            id: syncToken
+                            Layout.fillWidth: true
+                            label: sync.tokenConfigurado ? qsTr("Token del nodo (configurado)")
+                                                       : qsTr("Token del nodo")
+                            placeholder: sync.tokenConfigurado ? qsTr("Escribe uno nuevo para reemplazarlo")
+                                                              : qsTr("Pega el token de grupo de la clínica")
+                            password: true
+                            enabled: sync.puedeEditar && sync.llaveroDisponible
+                        }
+
+                        PrimaryButton {
+                            Layout.alignment: Qt.AlignBottom
+                            text: sync.tokenConfigurado ? qsTr("Reemplazar token") : qsTr("Guardar token")
+                            enabled: sync.puedeEditar && sync.llaveroDisponible
+                            onClicked: {
+                                sync.guardarToken(syncToken.text)
+                                if (sync.tokenConfigurado || sync.error.length === 0)
+                                    syncToken.text = ""
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: sync.tokenConfigurado
+                                  ? qsTr("Token guardado en el llavero (%1)").arg(sync.nombreLlavero)
+                                  : qsTr("Sin token guardado")
+                            font.pixelSize: 11
+                            color: sync.tokenConfigurado ? estilo.success : estilo.textMuted
+                        }
+
+                        SecondaryButton {
+                            text: qsTr("Borrar token")
+                            visible: sync.tokenConfigurado
+                            enabled: sync.puedeEditar
+                            onClicked: sync.borrarToken()
+                        }
+                    }
+
+                    Item { Layout.fillHeight: true }
+
+                    PrimaryButton {
+                        Layout.fillWidth: true
+                        text: qsTr("Guardar configuración")
+                        enabled: sync.puedeEditar
+                        onClicked: sync.guardarConfiguracion(syncClinicUrl.text, syncInboxUrl.text,
+                                                             syncOrg.text, syncSlug.text)
+                    }
+                }
+            }
+        }
     }
 
     property string editarUsuarioUuid: ""
@@ -405,5 +644,8 @@ Item {
         ]
     }
 
-    Component.onCompleted: ajustes.cargar()
+    Component.onCompleted: {
+        ajustes.cargar()
+        root.cargarCamposSync()
+    }
 }

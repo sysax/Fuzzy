@@ -250,6 +250,69 @@ Item {
                     Item { Layout.fillWidth: true }
 
                     Rectangle {
+                        id: syncIndicator
+                        readonly property bool ok: sync.estado === "sincronizado"
+                                                   && sync.pendientes === 0
+                        readonly property bool fallo: sync.estado === "sin_acceso"
+                                                      || sync.estado === "error"
+                        readonly property bool alerta: !ok && !fallo
+                                                       && sync.estado !== "sincronizando"
+                        readonly property string texto: {
+                            if (sync.estado === "sincronizado") {
+                                if (sync.pendientes > 0)
+                                    return qsTr("Sincronizado %1 · %2 pendientes")
+                                        .arg(sync.ultimaSync).arg(sync.pendientes)
+                                return qsTr("Sincronizado %1").arg(sync.ultimaSync)
+                            }
+                            if (sync.pendientes > 0)
+                                return qsTr("%1 pendientes").arg(sync.pendientes)
+                            return sync.estadoTexto
+                        }
+
+                        implicitWidth: syncLabel.implicitWidth + 42
+                        implicitHeight: 36
+                        radius: estilo.radiusPill
+                        color: ok ? estilo.successBg
+                             : fallo ? estilo.dangerBg
+                             : alerta ? estilo.warningBg
+                             : estilo.background
+                        border.width: 1
+                        border.color: ok ? "#CDEBD7"
+                                    : fallo ? "#F7C9CB"
+                                    : alerta ? "#F3DFA8"
+                                    : estilo.border
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 7
+
+                            AppIcon {
+                                nombre: syncIndicator.ok ? "check-circle"
+                                      : syncIndicator.fallo ? "exclamation-triangle"
+                                      : sync.estado === "sincronizando" ? "hourglass-split"
+                                      : "exclamation-triangle"
+                                color: syncIndicator.ok ? estilo.success
+                                     : syncIndicator.fallo ? estilo.danger
+                                     : syncIndicator.alerta ? estilo.warning
+                                     : estilo.textSecondary
+                                tamano: 14
+                            }
+                            Label {
+                                id: syncLabel
+                                text: syncIndicator.texto
+                                color: syncIndicator.ok ? estilo.success
+                                     : syncIndicator.fallo ? estilo.danger
+                                     : syncIndicator.alerta ? estilo.warning
+                                     : estilo.textSecondary
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    Rectangle {
                         implicitWidth: 190
                         implicitHeight: 36
                         radius: estilo.radiusPill

@@ -123,9 +123,11 @@ Reglas:
 
 - El token del nodo **nunca** se pega en un issue, un PR, un chat ni un
   documento. `fuzzy-admin` no lo imprime.
-- `tools/provision-production.sh` escribe el token en `secrets/` (ignorado por
-  Git) con permisos `0600` y avisa de que hay que moverlo al keyring y borrar
-  el archivo.
+- `tools/provision-production.sh` escribe el token en un archivo temporal en
+  `secrets/` (ignorado por Git) con permisos `0600` solo para las migraciones.
+  El operador lo introduce en **Ajustes → Sincronización** del escritorio
+  (que lo guarda en el llavero del sistema, nunca en SQLite) y después lo borra
+  con `tools/provision-production.sh --slug <slug> --borrar-token`.
 - Rotar un token de base es un incidente, no una tarea de mantenimiento
   rutinario: se rota si hay sospecha de fuga, si cambia el operador o al
   revocar un portal comprometido.
@@ -168,20 +170,28 @@ tools/provision-production.sh \
 
 El script crea el grupo `fuzzy-clinic-<slug>`, las bases
 `fuzzy-clinic-<slug>` y `fuzzy-inbox-<slug>`, emite el token de grupo, aplica
-las migraciones de clínica y buzón, y deja el token en
-`secrets/produccion-<slug>.token` con permisos `0600`. No crea portales ni
-publica el directorio.
+las migraciones de clínica y buzón, y deja el token en un archivo temporal
+`secrets/produccion-<slug>.token` con permisos `0600` para introducirlo en la
+UI. No crea portales ni publica el directorio.
 
 ### 4.3 Puesta en marcha en la sede
 
-1. Copiar el token al keyring del equipo del nodo y borrar
-   `secrets/produccion-<slug>.token`.
-2. Instalar el escritorio y abrirlo. El nodo aplica las migraciones embebidas y
+1. Instalar el escritorio y abrirlo. El nodo aplica las migraciones embebidas y
    muestra el asistente de bootstrap.
-3. Ejecutar el bootstrap con los datos de la sede y la cuenta Admin inicial.
-4. Verificar con `fuzzy-admin estado` (ver §7) y con un inicio de sesión real.
-5. Crear un cliente de prueba, aprobar su portal y comprobar el emparejamiento.
-6. Borrar los datos de prueba antes de la apertura, o dejar constancia de que
+2. Ejecutar el bootstrap con los datos de la sede y la cuenta Admin inicial.
+3. Resolver las URLs reales con `tools/turso-url.sh fuzzy-clinic-<slug>` y
+   `tools/turso-url.sh fuzzy-inbox-<slug>`.
+4. Entrar como Admin y abrir **Ajustes → Sincronización**. Introducir las dos
+   URLs, la organización, el `slug` y el token del archivo temporal; pulsar
+   **Guardar configuración**, **Guardar token** y **Probar conexión**. El token
+   queda en el llavero del sistema; si no hay llavero el nodo falla cerrado y
+   no escribe el token en disco.
+5. Borrar el archivo temporal (y vaciar el portapapeles):
+   `tools/provision-production.sh --slug <slug> --borrar-token`.
+6. Verificar con `fuzzy-admin estado` (ver §7), con un inicio de sesión real y
+   con una sincronización manual (**Sincronizar ahora**).
+7. Crear un cliente de prueba, aprobar su portal y comprobar el emparejamiento.
+8. Borrar los datos de prueba antes de la apertura, o dejar constancia de que
    la sede los acepta.
 
 ### 4.4 Directorio y respaldos
@@ -266,7 +276,7 @@ revocación y borrado.
 | Base local del máster | `tools/backup.sh --db` | Diaria | 14 copias |
 | Base de dominio en Turso | `tools/backup.sh --turso` | Diaria | 14 copias |
 | Buzón en Turso | `tools/backup.sh --turso` | Diaria | 14 copias |
-| Configuración del nodo | Copia del keyring y del archivo de entorno | Al cambiar | Última versión |
+| Configuración del nodo | URL, organización y slug en la base local; el token se custodia solo en el llavero del sistema | Al cambiar | Última versión |
 
 - Los respaldos locales usan `VACUUM INTO`, escriben `.sha256` y `.json`, y se
   verifican inmediatamente después de crearse.
@@ -373,7 +383,8 @@ staging se ejecutan **antes** del alta real; los de producción, en la sede.
 **Alta**
 
 - [ ] `--dry-run` revisado y aprobado por la sede.
-- [ ] Grupo, bases y token creados; token en el keyring y archivo borrado.
+- [ ] Grupo, bases y token creados; token introducido en Ajustes → Sincronización
+  y archivo temporal borrado.
 - [ ] Migraciones de clínica y buzón aplicadas.
 - [ ] Bootstrap ejecutado; Admin inicial entra y cambia la contraseña.
 - [ ] Cliente de prueba, portal, QR y emparejamiento verificados.

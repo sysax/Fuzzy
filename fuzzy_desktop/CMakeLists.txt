@@ -14,6 +14,7 @@ set(FUZZY_CONTROLLERS
     propietarios/PropietariosController.cpp
     session/SessionController.cpp
     style/Style.cpp
+    sync/SyncController.cpp
     vinculos/VinculosController.cpp
 )
 

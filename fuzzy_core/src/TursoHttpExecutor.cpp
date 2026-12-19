@@ -119,6 +119,11 @@ bool TursoHttpExecutor::ejecutar(const QString& sql, const std::vector<QVariant>
     while (url.endsWith(QLatin1Char('/'))) {
         url.chop(1);
     }
+    // La URL canónica de Turso es `libsql://`; el transporte HTTP la sirve
+    // por TLS, igual que hace `tools/turso-url.sh` con el esquema.
+    if (url.startsWith(QLatin1String("libsql://"), Qt::CaseInsensitive)) {
+        url.replace(0, 9, QStringLiteral("https://"));
+    }
     url += QStringLiteral("/v1/execute");
     if (!org_.isEmpty()) {
         // La organización es un dato de URL: se codifica, no se decodifica.

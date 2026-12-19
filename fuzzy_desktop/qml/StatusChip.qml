@@ -10,8 +10,14 @@ Rectangle {
 
     readonly property bool positivo: estado === "Pagada" || estado === "Activa"
                                      || estado === "Completada" || estado === "Activo"
+                                     || estado === "Sincronizado"
     readonly property bool alerta: estado === "En espera" || estado === "Pendiente"
                                    || estado === "Pendiente de cambio" || estado === "Borrador"
+                                   || estado === "Pendiente de sincronizar"
+                                   || estado === "Sin conexión" || estado === "Sin configurar"
+    readonly property bool negativo: estado === "Cancelada" || estado === "Revocado"
+                                     || estado === "Acceso denegado" || estado === "Sin llavero"
+                                     || estado === "Error"
     readonly property bool solido: estado === "En curso" || estado === "Emergencia"
 
     implicitHeight: 24
@@ -20,13 +26,13 @@ Rectangle {
     color: solido ? estilo.ink
          : positivo ? estilo.successBg
          : alerta ? estilo.warningBg
-         : estado === "Cancelada" || estado === "Revocado" ? estilo.dangerBg
+         : negativo ? estilo.dangerBg
          : estilo.surface
     border.width: 1
     border.color: solido ? "transparent"
                 : positivo ? "#CDEBD7"
                 : alerta ? "#F3DFA8"
-                : estado === "Cancelada" || estado === "Revocado" ? "#F7C9CB"
+                : negativo ? "#F7C9CB"
                 : estilo.border
 
     Label {
@@ -36,7 +42,7 @@ Rectangle {
         color: chip.solido ? "#FFFFFF"
              : chip.positivo ? estilo.success
              : chip.alerta ? estilo.warning
-             : chip.estado === "Cancelada" || chip.estado === "Revocado" ? estilo.danger
+             : chip.negativo ? estilo.danger
              : estilo.textSecondary
         font.pixelSize: 12
     }

@@ -7,6 +7,7 @@
 #include "fuzzy/core/PortalBaseStore.h"
 #include "fuzzy/core/PortalProvisioner.h"
 #include "fuzzy/core/PortalTokenService.h"
+#include "fuzzy/core/SecretStore.h"
 #include "fuzzy/core/SqliteExecutor.h"
 #include "fuzzy/core/Version.h"
 #include "inventario/InventarioController.h"
@@ -15,6 +16,7 @@
 #include "propietarios/PropietariosController.h"
 #include "session/SessionController.h"
 #include "style/Style.h"
+#include "sync/SyncController.h"
 #include "vinculos/VinculosController.h"
 
 #include <QDir>
@@ -87,6 +89,27 @@ int main(int argc, char *argv[])
     fuzzy::desktop::AjustesController ajustes(auth);
     fuzzy::desktop::VinculosController vinculos(clinica, provisioner, bases);
 
+    // El token del nodo vive en el llavero del sistema; si no hay llavero el
+    // controlador falla cerrado y la UI lo explica.
+    const std::unique_ptr<fuzzy::core::SecretStore> secretos =
+        fuzzy::core::crearSecretStoreDelSistema();
+    fuzzy::desktop::SyncController sync(clinica, *secretos, &bases);
+
+    QObject::connect(&sync, &fuzzy::desktop::SyncController::sincronizado, &panel,
+                     &fuzzy::desktop::PanelController::cargar);
+
+    QObject::connect(&sesion, &fuzzy::desktop::SessionController::sesionCambiada, &sync, [&] {
+        const bool activo = sesion.autenticado() && !sesion.debeCambiarPassword();
+        sync.setPuedeEditar(activo
+                            && sesion.rol() == QStringLiteral("Admin"));
+        sync.cargar();
+        if (activo) {
+            sync.iniciar();
+        } else {
+            sync.detener();
+        }
+    });
+
     QQmlApplicationEngine engine;
     QQmlContext* contexto = engine.rootContext();
     contexto->setContextProperty(QStringLiteral("appVersion"), fuzzy::core::version());
@@ -101,6 +124,7 @@ int main(int argc, char *argv[])
     contexto->setContextProperty(QStringLiteral("facturacion"), &facturacion);
     contexto->setContextProperty(QStringLiteral("ajustes"), &ajustes);
     contexto->setContextProperty(QStringLiteral("vinculos"), &vinculos);
+    contexto->setContextProperty(QStringLiteral("sync"), &sync);
 
     engine.setInitialProperties(
         {{QStringLiteral("appVersion"), fuzzy::core::version()}});

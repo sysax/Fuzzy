@@ -57,7 +57,7 @@ void TstMigrationRunner::esquemaClinicoCompleto()
     const MigrationRunner runner(migracionesDir() + QStringLiteral("/clinic"));
     QVERIFY2(runner.valido(), "no se encontraron las migraciones de la clínica");
     QVERIFY(runner.aplicar(executor));
-    QCOMPARE(runner.versionActual(), QStringLiteral("0006"));
+    QCOMPARE(runner.versionActual(), QStringLiteral("0007"));
 
     QVERIFY(existeTabla(executor, QStringLiteral("sync_outbox")));
     QVERIFY(existeTabla(executor, QStringLiteral("sync_change_log")));
@@ -65,6 +65,13 @@ void TstMigrationRunner::esquemaClinicoCompleto()
     QVERIFY(existeTabla(executor, QStringLiteral("sync_meta")));
     QVERIFY(existeColumna(executor, QStringLiteral("sync_meta"),
                           QStringLiteral("ultimo_pull_id")));
+
+    // La fase 1 de producción añade la configuración no secreta del nodo.
+    QVERIFY(existeTabla(executor, QStringLiteral("configuracion")));
+    QVERIFY(existeColumna(executor, QStringLiteral("configuracion"), QStringLiteral("clave")));
+    QVERIFY(existeColumna(executor, QStringLiteral("configuracion"), QStringLiteral("valor")));
+    QVERIFY(existeColumna(executor, QStringLiteral("configuracion"),
+                          QStringLiteral("actualizado_at")));
 
     // La fase 6 dejó metadatos verificables en la galería clínica; el
     // binario sigue viviendo fuera de la base.
@@ -94,7 +101,7 @@ void TstMigrationRunner::esquemaClinicoCompleto()
     QCOMPARE(contar(executor, QStringLiteral("tipos_examen_laboratorio")), 6LL);
 
     QVERIFY(runner.aplicar(executor));
-    QCOMPARE(contar(executor, QStringLiteral("_fuzzy_migraciones")), 6LL);
+    QCOMPARE(contar(executor, QStringLiteral("_fuzzy_migraciones")), 7LL);
 }
 
 QTEST_MAIN(TstMigrationRunner)

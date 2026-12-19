@@ -92,6 +92,13 @@ fuzzy_esquema_test(tst_sync_engine)
 fuzzy_esquema_test(tst_clinico)
 fuzzy_esquema_test(tst_operador)
 
+# Fase 1 de producción: configuración del nodo, catálogo de sync y buzón
+# remoto. El llavero se prueba con el backend en memoria.
+fuzzy_esquema_test(tst_configuracion)
+fuzzy_esquema_test(tst_entidades_sync)
+fuzzy_esquema_test(tst_buzon_remoto)
+fuzzy_esquema_test(tst_secret_store)
+
 # Fase 6: imágenes. FileStore no necesita esquema; las otras dos sí.
 qt_add_executable(tst_file_store tst_file_store.cpp)
 target_link_libraries(tst_file_store PRIVATE fuzzy::core Qt6::Test)

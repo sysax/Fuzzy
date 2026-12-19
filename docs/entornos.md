@@ -81,8 +81,9 @@ FuzzyCloud opera tres niveles de entorno: **local**, **staging** y **producción
 - Alta de una sede: `tools/provision-production.sh` (con `--dry-run` primero y
   `--confirmar-produccion` después). Crea el grupo, las bases, el token de grupo y aplica las
   migraciones de clínica y buzón resolviendo la URL real de cada base con
-  `tools/turso-url.sh`. El token queda en `secrets/` con permisos `0600` y se mueve al
-  keyring del nodo.
+  `tools/turso-url.sh`. El token queda en `secrets/` como archivo temporal `0600`; el
+  operador lo introduce en Ajustes → Sincronización (llavero del sistema) y lo borra con
+  `tools/provision-production.sh --slug <slug> --borrar-token`.
 - Despliegue de esquema: workflow manual `deploy.yml`, con el entorno `production`
   (rama `main`, wait timer de 15 min, secreto `TURSO_DATABASE_TOKEN` propio,
   `TURSO_DIRECTORY_TOKEN` y variable `TURSO_DIRECTORY_URL` para el directorio,

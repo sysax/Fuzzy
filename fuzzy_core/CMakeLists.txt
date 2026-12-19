@@ -16,6 +16,10 @@ add_library(fuzzy_core
     src/SyncEntities.cpp
     src/SyncOutbox.cpp
     src/SyncEngine.cpp
+    src/SecretStore.cpp
+    src/SecretStoreLinux.cpp
+    src/SecretStoreWindows.cpp
+    src/ConfiguracionStore.cpp
     src/FileStore.cpp
     src/MascotaFotoService.cpp
     src/GaleriaClinicaService.cpp
@@ -45,6 +49,7 @@ qt_add_resources(fuzzy_core "migraciones"
         "${CMAKE_SOURCE_DIR}/db/migrations/clinic/0004_sync.sql"
         "${CMAKE_SOURCE_DIR}/db/migrations/clinic/0005_imagenes.sql"
         "${CMAKE_SOURCE_DIR}/db/migrations/clinic/0006_clinico.sql"
+        "${CMAKE_SOURCE_DIR}/db/migrations/clinic/0007_configuracion.sql"
         "${CMAKE_SOURCE_DIR}/db/migrations/mobile/0001_init.sql"
 )
 
@@ -64,6 +69,17 @@ target_link_libraries(fuzzy_core PUBLIC
 target_link_libraries(fuzzy_core PRIVATE
     Qt6::Gui
 )
+
+# El llavero de Linux habla con `org.freedesktop.secrets` por D-Bus. No se
+# exige QtDBus en Windows ni macOS, donde el llavero es nativo.
+if(UNIX AND NOT APPLE)
+    target_link_libraries(fuzzy_core PRIVATE Qt6::DBus)
+endif()
+
+# Administrador de credenciales de Windows (CredWrite/CredRead).
+if(WIN32)
+    target_link_libraries(fuzzy_core PRIVATE Advapi32)
+endif()
 
 target_compile_features(fuzzy_core PUBLIC cxx_std_20)
 

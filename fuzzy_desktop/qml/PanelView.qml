@@ -43,6 +43,48 @@ Item {
             KpiCard { titulo: qsTr("Ingresos de hoy"); valor: panel.ingresosHoyTexto; subtexto: qsTr("facturas pagadas"); icono: "cash-coin" }
         }
 
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 52
+            radius: estilo.radiusCard
+            color: estilo.surface
+            border.width: 1
+            border.color: estilo.border
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 18
+                anchors.rightMargin: 18
+                spacing: 10
+
+                AppIcon { nombre: "envelope"; color: estilo.textSecondary; tamano: 15 }
+                Label { text: qsTr("Altas del buzón"); font.pixelSize: 12; color: estilo.textSecondary }
+                Label { text: sync.altasRecolectadas; font.pixelSize: 15; font.bold: true; color: estilo.ink }
+
+                Rectangle {
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    width: 1
+                    height: 20
+                    color: estilo.border
+                }
+
+                AppIcon { nombre: "calendar-check"; color: estilo.textSecondary; tamano: 15 }
+                Label { text: qsTr("Solicitudes pendientes"); font.pixelSize: 12; color: estilo.textSecondary }
+                Label { text: sync.solicitudesPendientes; font.pixelSize: 15; font.bold: true; color: estilo.ink }
+
+                Item { Layout.fillWidth: true }
+
+                Label {
+                    text: sync.estado === "sincronizado"
+                          ? qsTr("Sincronizado %1").arg(sync.ultimaSync)
+                          : sync.estadoTexto
+                    font.pixelSize: 11
+                    color: estilo.textMuted
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true

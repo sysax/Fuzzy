@@ -17,7 +17,7 @@ base `clinic`). El alta de infraestructura está en
 - [ ] Usuario del sistema con permiso sobre el directorio de datos.
 - [ ] Binario `fuzzy-admin` de la misma versión que el escritorio.
 - [ ] `sqlite3` instalado.
-- [ ] Token de la clínica en el keyring o en el gestor de secretos de la sede.
+- [ ] Token de la clínica guardado en el llavero desde **Ajustes → Sincronización**.
 - [ ] Destino de respaldo externo montado y con espacio.
 - [ ] Contacto de la sede y ventana de mantenimiento acordada.
 
@@ -49,16 +49,20 @@ producción. Un runbook no ensayado no se aplica a una sede real.
 ## 1. Alta de la sede
 
 1. Ejecutar el alta de infraestructura de [`produccion.md`](produccion.md) §4.
-2. Copiar el token al keyring del nodo y borrar
-   `secrets/produccion-<slug>.token`.
-3. Instalar el escritorio y abrirlo. El nodo aplica las migraciones embebidas.
-4. Completar el bootstrap:
+2. Instalar el escritorio y abrirlo. El nodo aplica las migraciones embebidas.
+3. Completar el bootstrap:
    - nombre de la clínica, ciudad, dirección y teléfono;
    - nombre, correo y contraseña del Admin inicial (mínimo 8 caracteres).
-5. Verificar que el Admin entra y que se le exige cambiar la contraseña si es
+4. Como Admin, abrir **Ajustes → Sincronización**, introducir las URLs de la
+   clínica y del buzón, la organización, el `slug` y el token temporal; pulsar
+   **Guardar configuración**, **Guardar token** y **Probar conexión**.
+5. Borrar el token temporal con
+   `tools/provision-production.sh --slug <slug> --borrar-token` y vaciar el
+   portapapeles.
+6. Verificar que el Admin entra y que se le exige cambiar la contraseña si es
    temporal.
-6. Ejecutar la verificación de §2.
-7. Registrar la sede en [`registro-clinicas.md`](registro-clinicas.md).
+7. Ejecutar la verificación de §2.
+8. Registrar la sede en [`registro-clinicas.md`](registro-clinicas.md).
 
 > El bootstrap solo se ofrece cuando no hay instalación ni clínica. Si la sede
 > ya existe, **no** se reabre: el último Admin se recupera con §5.
@@ -238,7 +242,8 @@ Si hay varios Admin, la recuperación de uno no afecta a los demás.
 2. Crear una base nueva `fuzzy-clinic-<slug>-restore-<fecha>`.
 3. Importar el `.dump` con `turso db shell`.
 4. Verificar integridad y conteos.
-5. Emitir un token nuevo, actualizar el keyring del nodo y probar el sync.
+5. Emitir un token nuevo, guardarlo en **Ajustes → Sincronización** del nodo
+   (llavero del sistema) y probar el sync.
 6. Solo entonces retirar la base anterior, con la sede informada.
 
 Nunca se importa un `.dump` sobre la base en caliente de una sede.
@@ -249,7 +254,7 @@ Nunca se importa un `.dump` sobre la base en caliente de una sede.
 |---|---|---|
 | Disco lleno | Cerrar el escritorio; liberar espacio; no borrar `clinica.db` ni `-wal` | Respaldo, verificación y reapertura |
 | Base corrupta | Cerrar; copiar el archivo tal cual para análisis | Restaurar §6 y reportar |
-| Token comprometido | Revocar el token en Turso; emitir uno nuevo | Actualizar keyring; revisar accesos |
+| Token comprometido | Revocar el token en Turso; emitir uno nuevo | Guardar el nuevo en Ajustes → Sincronización; revisar accesos |
 | Equipo perdido o robado | Revocar tokens de la clínica y de portales | Alta en equipo nuevo y restauración |
 | Sync detenido | Revisar red y token; no reinstalar a ciegas | Si persiste, restaurar respaldo remoto |
 | Admin perdido | §5 | Verificar auditoría |

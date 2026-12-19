@@ -89,9 +89,9 @@ jobs:
       - name: Compilar
         run: cmake --build build
 
-      - name: Migraciones, proyector, buzón, solicitudes y sync
+      - name: Migraciones, proyector, buzón, solicitudes, sync, configuración y llavero
         run: |
-          ctest --test-dir build --output-on-failure -R "tst_migration_runner|tst_portal_projector|tst_portal_provisioner|tst_buzon_recoleccion|tst_solicitud_cita|tst_sync_engine"
+          ctest --test-dir build --output-on-failure -R "tst_migration_runner|tst_portal_projector|tst_portal_provisioner|tst_buzon_recoleccion|tst_solicitud_cita|tst_sync_engine|tst_configuracion|tst_entidades_sync|tst_buzon_remoto|tst_secret_store|tst_sync_controller"
 
   imagenes:
     name: Imágenes (fase 6)

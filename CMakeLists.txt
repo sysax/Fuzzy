@@ -8,6 +8,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Test Sql Network Gui)
 
+# El llavero de Linux usa el bus de sesión (org.freedesktop.secrets). Solo se
+# pide en plataformas Unix: Windows y macOS tienen llavero nativo.
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 6.11 REQUIRED COMPONENTS DBus)
+endif()
+
 qt_standard_project_setup(REQUIRES 6.11)
 
 include(CTest)

@@ -88,7 +88,7 @@ void TestOperador::estadoYRespaldo()
     const auto estado = operador.estado();
     QVERIFY2(estado.ok, qPrintable(estado.error));
     QCOMPARE(estado.clinicaNombre, QStringLiteral("Clínica Operador"));
-    QCOMPARE(estado.versionEsquema, QStringLiteral("0006"));
+    QCOMPARE(estado.versionEsquema, QStringLiteral("0007"));
     QCOMPARE(estado.usuarios, 1);
     QVERIFY(estado.integridadOk);
     QCOMPARE(estado.integridad, QStringLiteral("ok"));
@@ -110,7 +110,7 @@ void TestOperador::estadoYRespaldo()
     const auto json = QJsonDocument::fromJson(manifiesto.readAll()).object();
     QCOMPARE(json.value(QStringLiteral("sha256")).toString(), creado.sha256);
     QCOMPARE(json.value(QStringLiteral("version_esquema")).toString(),
-             QStringLiteral("0006"));
+             QStringLiteral("0007"));
 
     // El destino no se sobrescribe en silencio.
     const auto repetido = operador.respaldar(respaldo);
@@ -225,7 +225,7 @@ void TestOperador::migrarBaseNueva()
 
     const auto estado = operador.estado();
     QVERIFY2(estado.ok, qPrintable(estado.error));
-    QCOMPARE(estado.versionEsquema, QStringLiteral("0006"));
+    QCOMPARE(estado.versionEsquema, QStringLiteral("0007"));
     QCOMPARE(estado.usuarios, qint64(0));
     QVERIFY(estado.clinicaUuid.isEmpty());
 }

@@ -266,6 +266,17 @@ fi
 if ! grep -q 'turso-url.sh' <<<"$plan"; then
     fallar "el plan de provisión no indica cómo resolver la URL real"
 fi
+grep -q 'Ajustes → Sincronización' <<<"$plan" \
+    || fallar "el plan de provisión no indica guardar el token en la UI"
+grep -q -- '--borrar-token' <<<"$plan" \
+    || fallar "el plan de provisión no indica cómo borrar el token temporal"
+
+printf 'token-temporal\n' > "$TMP/produccion-aurora.token"
+"$ROOT/tools/provision-production.sh" --slug aurora \
+    --token-file "$TMP/produccion-aurora.token" --borrar-token >/dev/null
+if [[ -e "$TMP/produccion-aurora.token" ]]; then
+    fallar "--borrar-token no borró el token temporal"
+fi
 
 plan="$("$ROOT/tools/provision-clinic.sh" --group fuzzy-staging --slug staging-1 \
     --directorio --dry-run)"

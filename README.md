@@ -4,7 +4,7 @@ Gestión para clínica veterinaria: escritorio para el personal, app para el due
 
 ## Estado
 
-**Fase 10 — producción y runbooks, cerrada.** Estado base etiquetado `0.1.0` (baseline interno, no release); la Fase 0 de producción está en curso. Las fases 0–10 están integradas. El flujo clínico y su matriz de autorización se explican en [`docs/clinico.md`](docs/clinico.md); el motor de sync y la proyección, en [`docs/sync-y-proyeccion.md`](docs/sync-y-proyeccion.md); las dos rutas de imagen y su límite, en [`docs/imagenes.md`](docs/imagenes.md); el alta, los respaldos y los runbooks, en [`docs/produccion.md`](docs/produccion.md); el plan completo, con las decisiones y las fases, está en [`docs/PLAN.md`](docs/PLAN.md). Para el uso diario, consulta el [manual de usuario](docs/manual-usuario.md); para el desarrollo y la operación, el [manual técnico](docs/manual-tecnico.md).
+**Fase 10 — producción y runbooks, cerrada.** Estado base etiquetado `0.1.0` (baseline interno, no release); las fases 0 y 1 de producción están cerradas (cimientos operativos y nodo conectado con sync, buzón y llavero). Las fases 0–10 están integradas. El flujo clínico y su matriz de autorización se explican en [`docs/clinico.md`](docs/clinico.md); el motor de sync y la proyección, en [`docs/sync-y-proyeccion.md`](docs/sync-y-proyeccion.md); las dos rutas de imagen y su límite, en [`docs/imagenes.md`](docs/imagenes.md); el alta, los respaldos y los runbooks, en [`docs/produccion.md`](docs/produccion.md); el plan completo, con las decisiones y las fases, está en [`docs/PLAN.md`](docs/PLAN.md). Para el uso diario, consulta el [manual de usuario](docs/manual-usuario.md); para el desarrollo y la operación, el [manual técnico](docs/manual-tecnico.md).
 
 ## Toolchain
 

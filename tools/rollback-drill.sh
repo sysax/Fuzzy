@@ -73,7 +73,7 @@ fi
 
 printf '== estado final ==\n'
 ESTADO="$("$ADMIN" estado --db "$DB" --json)"
-if [[ "$ESTADO" != *'"ok":true'* || "$ESTADO" != *'"version_esquema":"0006"'* ]]; then
+if [[ "$ESTADO" != *'"ok":true'* || "$ESTADO" != *'"version_esquema":"0007"'* ]]; then
     printf 'El estado final no es válido: %s\n' "$ESTADO" >&2
     exit 1
 fi

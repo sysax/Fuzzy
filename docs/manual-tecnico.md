@@ -453,9 +453,11 @@ dos cuentas; un dueño con mascotas en dos clínicas tiene dos portales (D26).
 
 `PortalTokenService` guarda solo el SHA-256 del token en `portales`. El token
 real se entrega una vez en el QR. En Turso, el token lo emite la base y solo
-abre esa base; el nodo debe custodiarlo en el keyring del sistema según el
-procedimiento de [`produccion.md`](produccion.md). Esa custodia es operativa:
-el código actual no integra un keyring.
+abre esa base. `SecretStore` ya custodia el token de grupo del nodo en el
+llavero del sistema (Secret Service por D-Bus en Linux, Credential Manager en
+Windows; macOS pendiente con fallo cerrado); la clave canónica del token de
+portal es `portal/<uuid>/node_token` y su cableado al alta de portales llega en
+la fase 2 de producción.
 
 La huella del QR son 6 caracteres hexadecimales derivados del token. La app
 muestra la huella y el operador confirma que coincide antes de descargar.
@@ -480,12 +482,13 @@ La restauración exige detener el escritorio y deja una copia
 
 ## 8. Sincronización y proyección
 
-> **Estado de integración:** el motor de sync y el proyector están
-> implementados en `fuzzy_core` y cubiertos por pruebas, pero la app de
-> escritorio y `fuzzy-admin` **no los arrancan** en esta versión. El escritorio
-> crea portales locales (`local://portal/<uuid>`) desde **Vínculos**. La app
-> móvil solo habla HTTP con Turso. El emparejamiento de punta a punta no se
-> completa. Ver §15.
+> **Estado de integración:** el escritorio arranca el nodo conectado
+> (`SyncController`) tras iniciar sesión: sincroniza con `SyncEngine` y
+> recolecta el buzón cada 60 s o a petición desde **Ajustes → Sincronización**.
+> La proyección de portales y las solicitudes llegarán en la fase 2 de
+> producción. El escritorio todavía crea portales locales
+> (`local://portal/<uuid>`) desde **Vínculos**, mientras la app móvil solo habla
+> HTTP con Turso; el emparejamiento de punta a punta aún no se completa. Ver §15.
 
 ### 8.1 Outbox y change log
 
@@ -694,8 +697,11 @@ un UPSERT que conserva el uuid. Los binarios clínicos nunca entran a Turso.
   ni `token-portal`; `tools/check.sh` y el job `movil` lo verifican con
   `strings`.
 - `tools/scan-secrets.sh` corre en CI y en `check.sh`.
-- Los tokens de Turso viven en el entorno protegido de GitHub o en el keyring
-  del nodo, nunca en Git.
+- Los tokens de Turso del nodo viven en el llavero del sistema (`SecretStore`)
+  y se introducen desde **Ajustes → Sincronización**; nunca se guardan en
+  SQLite (`ConfiguracionStore` rechaza claves y valores con credenciales),
+  `QSettings`, archivos ni logs. Los tokens de GitHub viven en el entorno
+  protegido del repositorio.
 - La base `clinic` **no está cifrada en reposo**: se apoya en los permisos del
   sistema operativo y en el control físico del equipo. Es una limitación
   conocida.
@@ -834,9 +840,11 @@ tools/provision-production.sh \
 ```
 
 Crea el grupo `fuzzy-clinic-<slug>`, las bases de dominio y buzón, emite el
-token de grupo, aplica las migraciones y deja el token en
-`secrets/produccion-<slug>.token` con permisos `0600`. No crea portales ni
-publica el directorio.
+token de grupo, aplica las migraciones y deja el token en un archivo temporal
+`secrets/produccion-<slug>.token` con permisos `0600`. El operador lo introduce
+en Ajustes → Sincronización (se guarda en el llavero del sistema, nunca en la
+base local) y lo borra con `tools/provision-production.sh --slug <slug>
+--borrar-token`. No crea portales ni publica el directorio.
 
 ### 13.3 Esquema remoto
 
@@ -951,18 +959,18 @@ borrado están en [`runbook-portal.md`](runbook-portal.md).
 
 ## 15. Limitaciones y deuda técnica
 
-1. **Sync y proyección no están cableados a la app.** `SyncEngine`,
-   `PortalProjector`, `BuzonService` y `SolicitudCitaService` existen y están
-   probados, pero el escritorio no los ejecuta ni expone una pantalla de sync.
-   `fuzzy-admin` tampoco sincroniza. Los runbooks describen el procedimiento
-   previsto, no una automatización presente.
+1. **Sync acotado a la fase 1 de producción.** El escritorio sincroniza la
+   clínica y recolecta el buzón mediante `SyncController`, pero la proyección
+   de portales y el procesamiento de solicitudes aún no están cableados
+   (fase 2). `fuzzy-admin` tampoco sincroniza.
 2. **Portales locales vs. móvil HTTP.** `VinculosController` crea el portal con
    URL vacía, que `PortalProvisioner` convierte en `local://portal/<uuid>`. El
    móvil usa `TursoHttpExecutor`, que solo entiende HTTP. El emparejamiento
    completo no funciona contra el escritorio actual.
-3. **Sin integración de keyring.** El token real del portal no se persiste en
-   la base (solo su SHA-256), pero el nodo no tiene un almacén de secretos
-   implementado; la custodia es manual.
+3. **Llavero limitado por plataforma.** `SecretStore` usa Secret Service en
+   Linux y Credential Manager en Windows; macOS falla cerrado hasta tener
+   backend. Los tokens de portal aún no se persisten en el llavero porque su
+   alta llega en la fase 2; el token de grupo del nodo sí.
 4. **Base `clinic` sin cifrar en reposo.** Depende de permisos del sistema y del
    control físico del equipo.
 5. **`CryptoBox` propio sin auditoría externa.** Validado con vectores, pero

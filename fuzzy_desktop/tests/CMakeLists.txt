@@ -13,6 +13,25 @@ target_link_libraries(tst_controladores PRIVATE
 
 add_test(NAME tst_controladores COMMAND tst_controladores)
 
+# Sincronización del nodo: configuración no secreta, llavero en memoria,
+# motor contra dos SQLite remotos y buzón.
+qt_add_executable(tst_sync_controller
+    tst_sync_controller.cpp
+)
+
+target_link_libraries(tst_sync_controller PRIVATE
+    fuzzy::desktop_controllers
+    fuzzy::core
+    Qt6::Sql
+    Qt6::Test
+)
+
+target_compile_definitions(tst_sync_controller PRIVATE
+    FUZZY_MIGRATIONS_DIR="${CMAKE_SOURCE_DIR}/db/migrations"
+)
+
+add_test(NAME tst_sync_controller COMMAND tst_sync_controller)
+
 # Arnés visual: carga el mismo Main.qml que la aplicación contra una base
 # SQLite temporal sembrada con datos reales. Cada captura es una baseline.
 qt_add_executable(tst_visual
