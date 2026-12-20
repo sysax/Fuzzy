@@ -453,11 +453,12 @@ dos cuentas; un dueño con mascotas en dos clínicas tiene dos portales (D26).
 
 `PortalTokenService` guarda solo el SHA-256 del token en `portales`. El token
 real se entrega una vez en el QR. En Turso, el token lo emite la base y solo
-abre esa base. `SecretStore` ya custodia el token de grupo del nodo en el
+abre esa base. `SecretStore` custodia el token de grupo del nodo en el
 llavero del sistema (Secret Service por D-Bus en Linux, Credential Manager en
 Windows; macOS pendiente con fallo cerrado); la clave canónica del token de
-portal es `portal/<uuid>/node_token` y su cableado al alta de portales llega en
-la fase 2 de producción.
+portal es `portal/<uuid>/node_token`. `SyncController` la borra al revocar un
+portal; el alta de portales en Turso que la escribe sigue pendiente (7.1 del
+plan de producción).
 
 La huella del QR son 6 caracteres hexadecimales derivados del token. La app
 muestra la huella y el operador confirma que coincide antes de descargar.
@@ -483,12 +484,12 @@ La restauración exige detener el escritorio y deja una copia
 ## 8. Sincronización y proyección
 
 > **Estado de integración:** el escritorio arranca el nodo conectado
-> (`SyncController`) tras iniciar sesión: sincroniza con `SyncEngine` y
-> recolecta el buzón cada 60 s o a petición desde **Ajustes → Sincronización**.
-> La proyección de portales y las solicitudes llegarán en la fase 2 de
-> producción. El escritorio todavía crea portales locales
-> (`local://portal/<uuid>`) desde **Vínculos**, mientras la app móvil solo habla
-> HTTP con Turso; el emparejamiento de punta a punta aún no se completa. Ver §15.
+> (`SyncController`) tras iniciar sesión: sincroniza con `SyncEngine`,
+> recolecta el buzón y, para cada portal activo, migra, proyecta y procesa sus
+> solicitudes de cita cada 60 s o a petición desde **Ajustes → Sincronización**.
+> El escritorio todavía crea portales locales (`local://portal/<uuid>`) desde
+> **Vínculos**, mientras la app móvil solo habla HTTP con Turso; el
+> emparejamiento de punta a punta aún no se completa. Ver §15.
 
 ### 8.1 Outbox y change log
 
@@ -959,18 +960,21 @@ borrado están en [`runbook-portal.md`](runbook-portal.md).
 
 ## 15. Limitaciones y deuda técnica
 
-1. **Sync acotado a la fase 1 de producción.** El escritorio sincroniza la
-   clínica y recolecta el buzón mediante `SyncController`, pero la proyección
-   de portales y el procesamiento de solicitudes aún no están cableados
-   (fase 2). `fuzzy-admin` tampoco sincroniza.
+1. **Provisión de portales en Turso pendiente.** El escritorio sincroniza la
+   clínica, recolecta el buzón y proyecta/procesa los portales activos mediante
+   `SyncController`, pero los portales siguen siendo bases SQLite locales
+   (`local://portal/<uuid>`): falta la Turso Platform API (`TursoPortalBaseStore`
+   y `TursoPlatformClient`) y los tokens de portal en el llavero. `fuzzy-admin`
+   tampoco sincroniza.
 2. **Portales locales vs. móvil HTTP.** `VinculosController` crea el portal con
    URL vacía, que `PortalProvisioner` convierte en `local://portal/<uuid>`. El
    móvil usa `TursoHttpExecutor`, que solo entiende HTTP. El emparejamiento
    completo no funciona contra el escritorio actual.
 3. **Llavero limitado por plataforma.** `SecretStore` usa Secret Service en
    Linux y Credential Manager en Windows; macOS falla cerrado hasta tener
-   backend. Los tokens de portal aún no se persisten en el llavero porque su
-   alta llega en la fase 2; el token de grupo del nodo sí.
+   backend. El token de grupo del nodo se custodia en el llavero y la clave
+   `portal/<uuid>/node_token` se borra al revocar, pero todavía no se escribe al
+   crear portales en Turso.
 4. **Base `clinic` sin cifrar en reposo.** Depende de permisos del sistema y del
    control físico del equipo.
 5. **`CryptoBox` propio sin auditoría externa.** Validado con vectores, pero

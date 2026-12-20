@@ -14,6 +14,7 @@ Rectangle {
     readonly property bool alerta: estado === "En espera" || estado === "Pendiente"
                                    || estado === "Pendiente de cambio" || estado === "Borrador"
                                    || estado === "Pendiente de sincronizar"
+                                   || estado === "Sincronizado con avisos"
                                    || estado === "Sin conexión" || estado === "Sin configurar"
     readonly property bool negativo: estado === "Cancelada" || estado === "Revocado"
                                      || estado === "Acceso denegado" || estado === "Sin llavero"

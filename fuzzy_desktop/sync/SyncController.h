@@ -4,9 +4,11 @@
 #include "fuzzy/core/SecretStore.h"
 
 #include <QDateTime>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantList>
 
 #include <functional>
 #include <memory>
@@ -17,13 +19,14 @@ class PortalBaseStore;
 
 namespace fuzzy::desktop {
 
-// Orquesta el nodo conectado (fase 1 de producción).
+// Orquesta el nodo conectado (fases 1 y 2 de producción).
 //
 // Lee la configuración no secreta de la tabla `configuracion` (migración 0007),
 // toma los tokens del llavero (`SecretStore`) y ejecuta en orden
-// `SyncEngine::sincronizar()` contra la base de la clínica y
-// `BuzonService::recolectar()` contra el buzón. La proyección de portales y las
-// solicitudes llegan en la fase 2.
+// `SyncEngine::sincronizar()` contra la base de la clínica,
+// `BuzonService::recolectar()` contra el buzón y, para cada portal activo,
+// migración perezosa, `PortalProjector::proyectar()` y
+// `SolicitudCitaService::procesar()` contra la base del portal.
 //
 // Los tokens nunca se guardan en propiedades persistentes ni se registran en
 // logs: solo se leen del llavero en el momento de sincronizar y se escriben en
@@ -39,6 +42,7 @@ class SyncController : public QObject
     Q_PROPERTY(int pendientes READ pendientes NOTIFY estadoCambiado)
     Q_PROPERTY(QString error READ error NOTIFY estadoCambiado)
     Q_PROPERTY(bool sincronizando READ sincronizando NOTIFY estadoCambiado)
+    Q_PROPERTY(QVariantList portales READ portales NOTIFY portalesCambiados)
 
     Q_PROPERTY(bool configurado READ configurado NOTIFY configuracionCambiada)
     Q_PROPERTY(bool puedeEditar READ puedeEditar WRITE setPuedeEditar NOTIFY configuracionCambiada)
@@ -56,6 +60,7 @@ class SyncController : public QObject
     // Contadores para el panel.
     Q_PROPERTY(int altasRecolectadas READ altasRecolectadas NOTIFY estadoCambiado)
     Q_PROPERTY(int solicitudesPendientes READ solicitudesPendientes NOTIFY estadoCambiado)
+    Q_PROPERTY(int solicitudesProcesadas READ solicitudesProcesadas NOTIFY estadoCambiado)
 
 public:
     // Fábrica de ejecutores remotos: en producción construye un
@@ -90,6 +95,11 @@ public:
 
     int altasRecolectadas() const { return altasRecolectadas_; }
     int solicitudesPendientes() const { return solicitudesPendientes_; }
+    int solicitudesProcesadas() const { return solicitudesProcesadas_; }
+
+    // Estado por portal: uuid, cliente, url, estado, ultimaProyeccion,
+    // solicitudesPendientes, solicitudesProcesadas, filasProyectadas y error.
+    QVariantList portales() const { return portales_; }
 
     // Solo un Admin puede cambiar la configuración; el resto ve el estado.
     void setPuedeEditar(bool permitir);
@@ -107,6 +117,11 @@ public:
     Q_INVOKABLE void probarConexion();
     Q_INVOKABLE void sincronizarAhora();
 
+    // Proyecta un portal concreto y procesa sus solicitudes sin esperar al
+    // ciclo completo. Revocar exige rol Admin y borra el token del nodo.
+    Q_INVOKABLE void proyectarAhora(const QString& portalUuid);
+    Q_INVOKABLE void revocarPortal(const QString& portalUuid);
+
     // Normaliza una URL de Turso a `libsql://<host>` (acepta `https://` y
     // `turso://`). Devuelve vacío si no es una URL válida sin credenciales.
     static QString normalizarUrl(const QString& url);
@@ -115,12 +130,22 @@ signals:
     void estadoCambiado();
     void configuracionCambiada();
     void pruebaCambiada();
+    void portalesCambiados();
 
     // Se emite al terminar una sincronización completa para que el panel
     // recargue sus contadores.
     void sincronizado(int altas);
 
 private:
+    struct ResultadoPortal
+    {
+        QString portal_uuid;
+        bool ok = false;
+        int filas = 0;
+        int procesadas = 0;
+        QString error;
+    };
+
     void refrescarConfiguracion();
     void refrescarContadores();
     void recargarTokenConfigurado();
@@ -131,6 +156,8 @@ private:
                        QString& error) const;
     std::unique_ptr<fuzzy::core::IQueryExecutor> crearEjecutor(const QString& url,
                                                                const QString& token);
+    ResultadoPortal procesarPortal(const QString& portal_uuid, qint64 ahora);
+    QList<ResultadoPortal> procesarPortalesActivos(qint64 ahora);
 
     fuzzy::core::IQueryExecutor& local_;
     fuzzy::core::SecretStore& secretos_;
@@ -157,7 +184,13 @@ private:
 
     int altasRecolectadas_ = 0;
     int solicitudesPendientes_ = 0;
+    int solicitudesProcesadas_ = 0;
     bool puedeEditar_ = false;
+
+    QVariantList portales_;
+    QHash<QString, QString> errorPortales_;
+    QHash<QString, int> filasPortales_;
+    QHash<QString, int> procesadasPortales_;
 };
 
 } // namespace fuzzy::desktop

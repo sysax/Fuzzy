@@ -146,11 +146,29 @@ Turso:
    de SQLite, `QSettings`, archivos ni logs. Claves:
    `clinic/<uuid>/token`, `clinic/<uuid>/inbox_token`,
    `clinic/<uuid>/platform_token`, `portal/<uuid>/node_token`.
-3. Ejecuta `SyncEngine::sincronizar()` contra la base de la clínica (con
-   `nodo_uuid` estable en `sync_meta`) y `BuzonService::recolectar()` contra el
-   buzón. La proyección de portales y las solicitudes llegan en la fase 2.
-4. Corre al iniciar sesión y cada 60 s, sin solaparse; también de forma manual
-   desde **Ajustes → Sincronización**. Solo el rol Admin edita la configuración.
+3. Ejecuta `SyncEngine::sincronizar()` contra la base de la clínica y
+   `BuzonService::recolectar()` contra el buzón.
+4. Para cada portal activo (después del buzón, para proyectar también lo recién
+   recolectado): `PortalProvisioner::migrar()` (migración perezosa),
+   `PortalProjector::proyectar()` y `SolicitudCitaService::procesar()`. Al
+   terminar bien actualiza `portales.ultima_sync_at`; un portal que falla no
+   bloquea a los demás y se reintenta en la siguiente pasada con estado
+   `Sincronizado con avisos`.
+5. Corre al iniciar sesión y cada 60 s, sin solaparse; también de forma manual
+   desde **Ajustes → Sincronización**. Solo el rol Admin edita la configuración
+   y revoca portales. **Proyectar ahora** ejecuta la migración, proyección y
+   procesamiento de solicitudes de un portal concreto.
+
+En **Ajustes → Sincronización** se lista cada portal con su última proyección,
+solicitudes pendientes/procesadas, error y los botones **Proyectar ahora** y
+**Revocar**. Revocar cambia `portales.estado` a `revocado`, deja de procesar el
+portal y borra `portal/<uuid>/node_token` del llavero. El panel muestra las
+solicitudes procesadas de la última pasada.
+
+La proyección y el procesamiento son idempotentes por uuid: repetir una pasada
+no duplica citas ni filas, y una solicitud ya resuelta no se vuelve a procesar.
+La provisión de portales en Turso (7.1 del plan) sigue pendiente; mientras
+tanto `PortalProvisioner` crea bases locales con `local://portal/<uuid>`.
 
 Backends de `SecretStore`: Secret Service por D-Bus (Linux), Administrador de
 credenciales (Windows) y memoria para tests. En macOS queda pendiente y falla
@@ -177,7 +195,7 @@ Las suites que sostienen el gate son:
 | `tst_configuracion` | configuración no secreta, rechazo de secretos y migración `0007` idempotente |
 | `tst_entidades_sync` | toda tabla de `entidadesSync()` tiene `uuid`, `updated_at` y `sync_state` |
 | `tst_secret_store` | llavero en memoria, claves canónicas y backend del sistema fail-closed |
-| `tst_sync_controller` | dos nodos SQLite + controlador: push, pull, buzón, estado, error de red, reintento, sondeo y anti-solapamiento |
+| `tst_sync_controller` | dos nodos SQLite + controlador: push, pull, buzón, estado, error de red, reintento, sondeo, anti-solapamiento, proyección de portales, solicitudes de cita, fallo parcial, proyección manual y revocación |
 | `tst_file_store` | escritura atómica, permisos y rechazo de rutas inseguras |
 | `tst_mascota_foto` | reencodado, límite de 2 MB y reemplazo sin residuo |
 | `tst_adjuntos_clinicos` | metadatos en el portal y ausencia del binario clínico en Turso |

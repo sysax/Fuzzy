@@ -3,6 +3,10 @@
 #include "fuzzy/core/BuzonService.h"
 #include "fuzzy/core/ConfiguracionStore.h"
 #include "fuzzy/core/PortalBaseStore.h"
+#include "fuzzy/core/PortalProjector.h"
+#include "fuzzy/core/PortalProvisioner.h"
+#include "fuzzy/core/PortalTokenService.h"
+#include "fuzzy/core/SolicitudCitaService.h"
 #include "fuzzy/core/SyncEngine.h"
 #include "fuzzy/core/SyncEntities.h"
 #include "fuzzy/core/TursoHttpExecutor.h"
@@ -11,6 +15,7 @@
 #include <QRegularExpression>
 #include <QStringList>
 #include <QVariant>
+#include <QVariantMap>
 
 namespace fuzzy::desktop {
 
@@ -39,6 +44,27 @@ bool textoCortoValido(const QString& valor)
 {
     static const QRegularExpression patron(QStringLiteral("^[A-Za-z0-9._-]{0,100}$"));
     return patron.match(valor).hasMatch();
+}
+
+QString tiempoRelativo(qint64 ms)
+{
+    if (ms <= 0) {
+        return QStringLiteral("Nunca");
+    }
+    const qint64 transcurrido = qMax<qint64>(0, QDateTime::currentMSecsSinceEpoch() - ms);
+    const qint64 segundos = transcurrido / 1000;
+    if (segundos < 60) {
+        return QStringLiteral("hace %1 s").arg(segundos);
+    }
+    const qint64 minutos = segundos / 60;
+    if (minutos < 60) {
+        return QStringLiteral("hace %1 min").arg(minutos);
+    }
+    const qint64 horas = minutos / 60;
+    if (horas < 24) {
+        return QStringLiteral("hace %1 h").arg(horas);
+    }
+    return QStringLiteral("hace %1 d").arg(horas / 24);
 }
 
 } // namespace
@@ -78,6 +104,9 @@ QString SyncController::estadoTexto() const
     if (estado_ == QLatin1String("sincronizado")) {
         return QStringLiteral("Sincronizado");
     }
+    if (estado_ == QLatin1String("parcial")) {
+        return QStringLiteral("Sincronizado con avisos");
+    }
     if (estado_ == QLatin1String("sin_red")) {
         return QStringLiteral("Sin conexión");
     }
@@ -92,23 +121,7 @@ QString SyncController::estadoTexto() const
 
 QString SyncController::ultimaSync() const
 {
-    if (ultimaSyncMs_ <= 0) {
-        return QStringLiteral("Nunca");
-    }
-    const qint64 transcurrido = qMax<qint64>(0, QDateTime::currentMSecsSinceEpoch() - ultimaSyncMs_);
-    const qint64 segundos = transcurrido / 1000;
-    if (segundos < 60) {
-        return QStringLiteral("hace %1 s").arg(segundos);
-    }
-    const qint64 minutos = segundos / 60;
-    if (minutos < 60) {
-        return QStringLiteral("hace %1 min").arg(minutos);
-    }
-    const qint64 horas = minutos / 60;
-    if (horas < 24) {
-        return QStringLiteral("hace %1 h").arg(horas);
-    }
-    return QStringLiteral("hace %1 d").arg(horas / 24);
+    return tiempoRelativo(ultimaSyncMs_);
 }
 
 bool SyncController::configurado() const
@@ -192,27 +205,56 @@ void SyncController::refrescarContadores()
         }
     }
 
+    // Estado por portal para la UI y para el contador de solicitudes
+    // pendientes. Los portales revocados no se abren ni se procesan.
     solicitudesPendientes_ = 0;
-    if (bases_ == nullptr) {
-        return;
-    }
-    const auto portales = local_.query(QStringLiteral(
-        "SELECT uuid FROM portales WHERE estado = 'activo' AND deleted_at IS NULL"));
-    for (const auto& fila : portales) {
-        if (fila.values.empty()) {
+    QVariantList lista;
+    const auto filas = local_.query(QStringLiteral(
+        "SELECT p.uuid, cl.nombre_completo, p.url, p.estado, "
+        "       COALESCE(p.ultima_sync_at, 0) "
+        "FROM portales p "
+        "JOIN cuentas cu ON cu.id = p.cuenta_id "
+        "JOIN clientes cl ON cl.id = p.cliente_id "
+        "WHERE p.deleted_at IS NULL "
+        "ORDER BY cl.nombre_completo, p.id"));
+    for (const auto& fila : filas) {
+        if (fila.values.size() < 5) {
             continue;
         }
-        auto base = bases_->abrir(fila.values.front().toString());
-        if (!base) {
-            continue;
+        const QString uuid = fila.values.at(0).toString();
+        const QString estado = fila.values.at(3).toString();
+        int pendientesPortal = 0;
+        if (bases_ != nullptr && estado == QLatin1String("activo")) {
+            auto base = bases_->abrir(uuid);
+            if (base) {
+                const auto conteo = base->query(QStringLiteral(
+                    "SELECT count(*) FROM solicitudes_cita "
+                    "WHERE estado = 'Pendiente' AND deleted_at IS NULL"));
+                if (!conteo.empty() && !conteo.front().values.empty()) {
+                    pendientesPortal =
+                        static_cast<int>(conteo.front().values.front().toLongLong());
+                }
+            }
         }
-        const auto conteo = base->query(
-            QStringLiteral("SELECT count(*) FROM solicitudes_cita WHERE estado = 'Pendiente'"));
-        if (!conteo.empty() && !conteo.front().values.empty()) {
-            solicitudesPendientes_ +=
-                static_cast<int>(conteo.front().values.front().toLongLong());
-        }
+        solicitudesPendientes_ += pendientesPortal;
+
+        const qint64 ultima = fila.values.at(4).toLongLong();
+        QVariantMap item;
+        item.insert(QStringLiteral("uuid"), uuid);
+        item.insert(QStringLiteral("cliente"), fila.values.at(1).toString());
+        item.insert(QStringLiteral("url"), fila.values.at(2).toString());
+        item.insert(QStringLiteral("estado"), estado);
+        item.insert(QStringLiteral("ultimaSyncMs"), ultima);
+        item.insert(QStringLiteral("ultimaProyeccion"), tiempoRelativo(ultima));
+        item.insert(QStringLiteral("solicitudesPendientes"), pendientesPortal);
+        item.insert(QStringLiteral("solicitudesProcesadas"),
+                    procesadasPortales_.value(uuid, 0));
+        item.insert(QStringLiteral("filasProyectadas"), filasPortales_.value(uuid, 0));
+        item.insert(QStringLiteral("error"), errorPortales_.value(uuid));
+        lista.append(item);
     }
+    portales_ = lista;
+    emit portalesCambiados();
 }
 
 void SyncController::cargar()
@@ -607,8 +649,6 @@ void SyncController::sincronizarAhora()
         return;
     }
 
-    // Fase 2: aquí van `PortalProjector::proyectar` y
-    // `SolicitudCitaService::procesar` para cada portal activo.
     fuzzy::core::BuzonService buzon(*buzonRemoto, &local_);
     const fuzzy::core::ResultadoRecoleccion recoleccion = buzon.recolectar(uuid);
     if (!recoleccion.ok) {
@@ -630,8 +670,201 @@ void SyncController::sincronizarAhora()
     ultimaSyncMs_ = QDateTime::currentMSecsSinceEpoch();
     ConfiguracionStore(local_).guardar(QString::fromLatin1(kUltimaSync),
                                        QString::number(ultimaSyncMs_));
-    asignarEstado(QStringLiteral("sincronizado"), QString());
+
+    // Fase 2: después del buzón, para que lo recién recolectado también se
+    // proyecte, se migra/proyecta cada portal activo y se procesan sus
+    // solicitudes de cita. Un portal que falla no bloquea a los demás: su
+    // error queda en la lista y se reintenta en la siguiente pasada.
+    const QList<ResultadoPortal> resultadosPortales = procesarPortalesActivos(ultimaSyncMs_);
+    solicitudesProcesadas_ = 0;
+    int erroresPortales = 0;
+    QStringList detallesPortales;
+    for (const ResultadoPortal& resultado : resultadosPortales) {
+        solicitudesProcesadas_ += resultado.procesadas;
+        if (!resultado.ok) {
+            ++erroresPortales;
+            detallesPortales.append(resultado.error);
+        }
+    }
+
+    if (erroresPortales > 0) {
+        asignarEstado(QStringLiteral("parcial"),
+                      QStringLiteral("Portales (%1): %2")
+                          .arg(erroresPortales)
+                          .arg(detallesPortales.join(QStringLiteral(" | "))));
+    } else {
+        asignarEstado(QStringLiteral("sincronizado"), QString());
+    }
     emit sincronizado(altasRecolectadas_);
+}
+
+SyncController::ResultadoPortal SyncController::procesarPortal(const QString& portal_uuid,
+                                                               qint64 ahora)
+{
+    ResultadoPortal resultado;
+    resultado.portal_uuid = portal_uuid;
+
+    if (bases_ == nullptr) {
+        resultado.error = QStringLiteral("no hay almacén de portales configurado");
+        return resultado;
+    }
+
+    // 1. Migración perezosa del esquema del portal.
+    fuzzy::core::PortalTokenService tokens(local_, bases_);
+    fuzzy::core::PortalProvisioner provisioner(local_, tokens, *bases_);
+    if (!provisioner.migrar(portal_uuid)) {
+        resultado.error = QStringLiteral("no se pudo migrar la base del portal");
+        return resultado;
+    }
+
+    // 2. Proyección idempotente de los datos de la ficha.
+    fuzzy::core::PortalProjector proyector(local_, *bases_);
+    const fuzzy::core::ResultadoProyeccion proyeccion = proyector.proyectar(portal_uuid);
+    if (!proyeccion.ok) {
+        resultado.error = QStringLiteral("proyección: %1").arg(proyeccion.error);
+        return resultado;
+    }
+    resultado.filas = proyeccion.filas;
+
+    // 3. Ida y vuelta de solicitudes de cita.
+    fuzzy::core::SolicitudCitaService solicitudes(local_, *bases_);
+    const fuzzy::core::ResultadoSolicitudes procesadas =
+        solicitudes.procesar(portal_uuid, ahora);
+    if (!procesadas.ok) {
+        resultado.error = QStringLiteral("solicitudes: %1").arg(procesadas.error);
+        return resultado;
+    }
+    resultado.procesadas = procesadas.procesadas.size();
+    resultado.ok = true;
+    return resultado;
+}
+
+QList<SyncController::ResultadoPortal> SyncController::procesarPortalesActivos(qint64 ahora)
+{
+    QList<ResultadoPortal> resultados;
+    if (bases_ == nullptr) {
+        return resultados;
+    }
+
+    const auto filas = local_.query(QStringLiteral(
+        "SELECT uuid FROM portales WHERE estado = 'activo' AND deleted_at IS NULL "
+        "ORDER BY id"));
+    for (const auto& fila : filas) {
+        if (fila.values.empty()) {
+            continue;
+        }
+        const QString portal_uuid = fila.values.front().toString();
+        ResultadoPortal resultado = procesarPortal(portal_uuid, ahora);
+        if (resultado.ok) {
+            local_.execute(QStringLiteral(
+                               "UPDATE portales SET ultima_sync_at = ?, updated_at = ? "
+                               "WHERE uuid = ? AND deleted_at IS NULL"),
+                           {QVariant::fromValue(ahora), QVariant::fromValue(ahora),
+                            QVariant(portal_uuid)});
+            errorPortales_.remove(portal_uuid);
+        } else {
+            errorPortales_.insert(portal_uuid, resultado.error);
+        }
+        filasPortales_.insert(portal_uuid, resultado.filas);
+        procesadasPortales_.insert(portal_uuid, resultado.procesadas);
+        resultados.append(resultado);
+    }
+    return resultados;
+}
+
+void SyncController::proyectarAhora(const QString& portalUuid)
+{
+    if (sincronizando_) {
+        return;
+    }
+    if (bases_ == nullptr) {
+        asignarEstado(estado_, QStringLiteral("No hay almacén de portales configurado."));
+        return;
+    }
+    if (portalUuid.isEmpty()) {
+        asignarEstado(estado_, QStringLiteral("Falta el portal que se quiere proyectar."));
+        return;
+    }
+
+    const auto fila = local_.query(
+        QStringLiteral("SELECT estado FROM portales WHERE uuid = ? AND deleted_at IS NULL"),
+        {QVariant(portalUuid)});
+    if (fila.size() != 1 || fila.front().values.empty()) {
+        asignarEstado(estado_, QStringLiteral("El portal no existe."));
+        return;
+    }
+    if (fila.front().values.front().toString() != QLatin1String("activo")) {
+        asignarEstado(estado_, QStringLiteral("El portal no está activo."));
+        return;
+    }
+
+    const QString estadoPrevio = estado_;
+    sincronizando_ = true;
+    estado_ = QStringLiteral("sincronizando");
+    error_.clear();
+    emit estadoCambiado();
+
+    const qint64 ahora = QDateTime::currentMSecsSinceEpoch();
+    const ResultadoPortal resultado = procesarPortal(portalUuid, ahora);
+    solicitudesProcesadas_ = resultado.procesadas;
+    filasPortales_.insert(portalUuid, resultado.filas);
+    procesadasPortales_.insert(portalUuid, resultado.procesadas);
+    if (resultado.ok) {
+        local_.execute(QStringLiteral(
+                           "UPDATE portales SET ultima_sync_at = ?, updated_at = ? "
+                           "WHERE uuid = ? AND deleted_at IS NULL"),
+                       {QVariant::fromValue(ahora), QVariant::fromValue(ahora),
+                        QVariant(portalUuid)});
+        errorPortales_.remove(portalUuid);
+        // Una proyección manual no equivale a una sincronización completa: se
+        // conserva el estado previo salvo que se resuelva el último aviso.
+        QString estadoFinal = estadoPrevio;
+        if (estadoFinal == QLatin1String("parcial") && errorPortales_.isEmpty()) {
+            estadoFinal = configurado() ? QStringLiteral("sincronizado")
+                                        : QStringLiteral("pendiente");
+        }
+        asignarEstado(estadoFinal, QString());
+    } else {
+        errorPortales_.insert(portalUuid, resultado.error);
+        asignarEstado(QStringLiteral("parcial"),
+                      QStringLiteral("Portal: %1").arg(resultado.error));
+    }
+    if (resultado.procesadas > 0) {
+        emit sincronizado(0);
+    }
+}
+
+void SyncController::revocarPortal(const QString& portalUuid)
+{
+    if (!requiereEdicion()) {
+        return;
+    }
+    if (portalUuid.isEmpty()) {
+        asignarEstado(estado_, QStringLiteral("Falta el portal que se quiere revocar."));
+        return;
+    }
+
+    const qint64 ahora = QDateTime::currentMSecsSinceEpoch();
+    const fuzzy::core::ExecResult cambio = local_.execute(
+        QStringLiteral("UPDATE portales SET estado = 'revocado', updated_at = ? "
+                       "WHERE uuid = ? AND estado = 'activo' AND deleted_at IS NULL"),
+        {QVariant::fromValue(ahora), QVariant(portalUuid)});
+    if (!cambio.ok || cambio.affected != 1) {
+        asignarEstado(estado_, QStringLiteral("El portal no existe o ya está revocado."));
+        return;
+    }
+
+    // El token del nodo para ese portal deja de servir: se borra del llavero.
+    if (llaveroDisponible_) {
+        QString detalle;
+        secretos_.borrar(fuzzy::core::claves::tokenNodoPortal(portalUuid), &detalle);
+    }
+    errorPortales_.remove(portalUuid);
+    QString estadoFinal = estado_;
+    if (estadoFinal == QLatin1String("parcial") && errorPortales_.isEmpty()) {
+        estadoFinal = configurado() ? QStringLiteral("sincronizado") : QStringLiteral("pendiente");
+    }
+    asignarEstado(estadoFinal, QString());
 }
 
 } // namespace fuzzy::desktop

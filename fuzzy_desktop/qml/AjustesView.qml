@@ -399,6 +399,95 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        visible: sync.portales.length > 0
+
+                        Label {
+                            text: qsTr("Portales de dueños")
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: estilo.ink
+                        }
+
+                        Repeater {
+                            model: sync.portales
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: contenidoPortal.implicitHeight + 16
+                                radius: 10
+                                color: estilo.background
+                                border.width: 1
+                                border.color: estilo.border
+
+                                ColumnLayout {
+                                    id: contenidoPortal
+                                    anchors.fill: parent
+                                    anchors.margins: 8
+                                    spacing: 4
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: modelData.cliente
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            color: estilo.ink
+                                            elide: Text.ElideRight
+                                        }
+                                        StatusChip {
+                                            estado: modelData.estado === "activo"
+                                                    ? qsTr("Activo") : qsTr("Revocado")
+                                        }
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: qsTr("Proyectado: %1 · Pendientes: %2 · Procesadas: %3")
+                                              .arg(modelData.ultimaProyeccion)
+                                              .arg(modelData.solicitudesPendientes)
+                                              .arg(modelData.solicitudesProcesadas)
+                                        font.pixelSize: 10
+                                        color: estilo.textSecondary
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: modelData.error
+                                        visible: modelData.error.length > 0
+                                        font.pixelSize: 10
+                                        color: estilo.danger
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        visible: modelData.estado === "activo"
+
+                                        SecondaryButton {
+                                            text: qsTr("Proyectar ahora")
+                                            enabled: !sync.sincronizando
+                                            onClicked: sync.proyectarAhora(modelData.uuid)
+                                        }
+                                        SecondaryButton {
+                                            text: qsTr("Revocar")
+                                            enabled: sync.puedeEditar && !sync.sincronizando
+                                            onClicked: sync.revocarPortal(modelData.uuid)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: syncError.implicitHeight + 20

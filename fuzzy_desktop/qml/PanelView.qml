@@ -73,6 +73,23 @@ Item {
                 Label { text: qsTr("Solicitudes pendientes"); font.pixelSize: 12; color: estilo.textSecondary }
                 Label { text: sync.solicitudesPendientes; font.pixelSize: 15; font.bold: true; color: estilo.ink }
 
+                Rectangle {
+                    visible: sync.solicitudesProcesadas > 0
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    width: 1
+                    height: 20
+                    color: estilo.border
+                }
+
+                AppIcon { visible: sync.solicitudesProcesadas > 0; nombre: "calendar-plus"; color: estilo.success; tamano: 15 }
+                Label {
+                    visible: sync.solicitudesProcesadas > 0
+                    text: qsTr("Solicitudes procesadas: %1").arg(sync.solicitudesProcesadas)
+                    font.pixelSize: 12
+                    color: estilo.success
+                }
+
                 Item { Layout.fillWidth: true }
 
                 Label {

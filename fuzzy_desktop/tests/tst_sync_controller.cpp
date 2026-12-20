@@ -1,8 +1,13 @@
 #include "fuzzy/core/MigrationRunner.h"
+#include "fuzzy/core/PortalBaseStore.h"
+#include "fuzzy/core/PortalProjector.h"
+#include "fuzzy/core/PortalProvisioner.h"
+#include "fuzzy/core/PortalTokenService.h"
 #include "fuzzy/core/SecretStore.h"
 #include "fuzzy/core/SqliteExecutor.h"
 #include "sync/SyncController.h"
 
+#include <QDate>
 #include <QDateTime>
 #include <QFile>
 #include <QSignalSpy>
@@ -12,9 +17,14 @@
 
 #include <memory>
 
-using fuzzy::core::ExecResult;
 using fuzzy::core::IQueryExecutor;
+using fuzzy::core::ExecResult;
+using fuzzy::core::LocalPortalBaseStore;
 using fuzzy::core::MigrationRunner;
+using fuzzy::core::PortalBaseStore;
+using fuzzy::core::PortalProjector;
+using fuzzy::core::PortalProvisioner;
+using fuzzy::core::PortalTokenService;
 using fuzzy::core::QueryRow;
 using fuzzy::core::SecretStore;
 using fuzzy::core::SqliteExecutor;
@@ -26,6 +36,12 @@ const QString kClinica = QStringLiteral("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1");
 const QString kClienteA = QStringLiteral("11111111-1111-4111-8111-111111111111");
 const QString kClienteB = QStringLiteral("22222222-2222-4222-8222-222222222222");
 const QString kAlta = QStringLiteral("33333333-3333-4333-8333-333333333333");
+const QString kCuenta = QStringLiteral("dddddddd-dddd-4ddd-8ddd-ddddddddddd1");
+const QString kCuentaB = QStringLiteral("dddddddd-dddd-4ddd-8ddd-ddddddddddd2");
+const QString kMascota = QStringLiteral("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1");
+const QString kMascotaB = QStringLiteral("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2");
+const QString kSolicitud = QStringLiteral("f0000000-0000-4000-8000-000000000001");
+const QString kSolicitudB = QStringLiteral("f0000000-0000-4000-8000-000000000002");
 
 qint64 contar(IQueryExecutor& db, const QString& tabla)
 {
@@ -95,6 +111,138 @@ QString nombreCliente(IQueryExecutor& db, const QString& uuid)
         QStringLiteral("SELECT nombre_completo FROM clientes WHERE uuid = ?"), {QVariant(uuid)});
     return filas.empty() ? QString() : filas.front().values.front().toString();
 }
+
+qint64 idDe(IQueryExecutor& db, const QString& tabla, const QString& uuid)
+{
+    const auto filas = db.query(
+        QStringLiteral("SELECT id FROM %1 WHERE uuid = ?").arg(tabla), {QVariant(uuid)});
+    if (filas.empty() || filas.front().values.empty()) {
+        return 0;
+    }
+    return filas.front().values.front().toLongLong();
+}
+
+struct CuentaPrueba
+{
+    qint64 cliente_id = 0;
+    qint64 cuenta_id = 0;
+    QString mascota_uuid;
+};
+
+CuentaPrueba sembrarCuentaConMascota(IQueryExecutor& db, const QString& cliente_uuid,
+                                     const QString& cuenta_uuid, const QString& mascota_uuid,
+                                     const QString& correo)
+{
+    CuentaPrueba datos;
+    datos.cliente_id = idDe(db, QStringLiteral("clientes"), cliente_uuid);
+    if (datos.cliente_id <= 0) {
+        return datos;
+    }
+    const ExecResult cuenta = db.execute(
+        QStringLiteral("INSERT INTO cuentas "
+                       "(uuid, cliente_id, correo, password_hash, estado, activo, "
+                       " created_at, updated_at, sync_state) "
+                       "VALUES (?, ?, ?, 'hash', 'Activa', 1, 1, 1, 'pendiente')"),
+        {QVariant(cuenta_uuid), QVariant::fromValue(datos.cliente_id), QVariant(correo)});
+    if (!cuenta.ok) {
+        return datos;
+    }
+    datos.cuenta_id = cuenta.last_insert_id.toLongLong();
+    const ExecResult mascota = db.execute(
+        QStringLiteral("INSERT INTO mascotas "
+                       "(uuid, cliente_id, nombre, especie, sexo, peso_kg, activo, castrado, "
+                       " created_at, updated_at, sync_state) "
+                       "VALUES (?, ?, 'Luna', 'Perro', 'Hembra', 12, 1, 0, 1, 1, 'pendiente')"),
+        {QVariant(mascota_uuid), QVariant::fromValue(datos.cliente_id)});
+    if (!mascota.ok) {
+        return {};
+    }
+    datos.mascota_uuid = mascota_uuid;
+    return datos;
+}
+
+QString crearPortal(IQueryExecutor& clinica, PortalBaseStore& bases, const CuentaPrueba& datos,
+                    const QString& token)
+{
+    PortalTokenService tokens(clinica, &bases);
+    PortalProvisioner provisioner(clinica, tokens, bases);
+    const auto creado =
+        provisioner.crear(kClinica, datos.cuenta_id, datos.cliente_id, QString(), token);
+    if (!creado.has_value()) {
+        return {};
+    }
+    PortalProjector proyector(clinica, bases);
+    if (!proyector.proyectar(creado->portal_uuid).ok) {
+        return {};
+    }
+    return creado->portal_uuid;
+}
+
+bool insertarSolicitudPortal(PortalBaseStore& bases, const QString& portal_uuid,
+                             const QString& solicitud_uuid, const QString& mascota_uuid,
+                             const QDate& dia, const QString& hora)
+{
+    auto portal = bases.abrir(portal_uuid);
+    if (!portal) {
+        return false;
+    }
+    return portal->execute(
+                     QStringLiteral("INSERT INTO solicitudes_cita "
+                                    "(uuid, mascota_uuid, tipo_servicio, fecha_preferida, "
+                                    " hora_preferida, motivo, estado, created_at, updated_at) "
+                                    "VALUES (?, ?, 'Médica', ?, ?, 'Control', 'Pendiente', "
+                                    "1, 1)"),
+                     {QVariant(solicitud_uuid), QVariant(mascota_uuid),
+                      QVariant(dia.toString(QStringLiteral("yyyy-MM-dd"))), QVariant(hora)})
+        .ok;
+}
+
+QVariantMap portalEnLista(const SyncController& sync, const QString& portal_uuid)
+{
+    const QVariantList portales = sync.portales();
+    for (const QVariant& valor : portales) {
+        const QVariantMap item = valor.toMap();
+        if (item.value(QStringLiteral("uuid")).toString() == portal_uuid) {
+            return item;
+        }
+    }
+    return {};
+}
+
+// Falla al abrir un portal concreto mientras `caido` está activo; el resto
+// delega en el almacén real. Permite simular un portal inalcanzable sin
+// destruir su base.
+class StoreIntermitente final : public PortalBaseStore
+{
+public:
+    StoreIntermitente(PortalBaseStore& real, QString portal_fallido, bool* caido)
+        : real_(real), portal_fallido_(std::move(portal_fallido)), caido_(caido)
+    {
+    }
+
+    bool crear(const QString& portal_uuid) override { return real_.crear(portal_uuid); }
+    bool eliminar(const QString& portal_uuid) override { return real_.eliminar(portal_uuid); }
+    bool existe(const QString& portal_uuid) const override
+    {
+        if (*caido_ && portal_uuid == portal_fallido_) {
+            return false;
+        }
+        return real_.existe(portal_uuid);
+    }
+
+    std::unique_ptr<IQueryExecutor> abrir(const QString& portal_uuid) override
+    {
+        if (*caido_ && portal_uuid == portal_fallido_) {
+            return nullptr;
+        }
+        return real_.abrir(portal_uuid);
+    }
+
+private:
+    PortalBaseStore& real_;
+    QString portal_fallido_;
+    bool* caido_;
+};
 
 class SecretosSinLlavero final : public SecretStore
 {
@@ -202,6 +350,9 @@ private slots:
     void sincronizaEntreDosNodosYRecolectaBuzon();
     void errorDeRedYReintento();
     void probarConexionYSinSolapamiento();
+    void proyectaPortalesYProcesaSolicitudes();
+    void falloParcialDePortalYReintento();
+    void proyectarAhoraYRevocarPortal();
 };
 
 void TstSyncController::sinConfiguracionYMetodos()
@@ -543,6 +694,297 @@ void TstSyncController::probarConexionYSinSolapamiento()
     QCOMPARE(sync.pendientes(), 0);
     QVERIFY(sync.ultimaSyncMs() > 0);
     QCOMPARE(contar(remotaClinica, QStringLiteral("sync_change_log")), 1LL);
+}
+
+void TstSyncController::proyectaPortalesYProcesaSolicitudes()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString rutaRemotaClinica = dir.filePath(QStringLiteral("remota-clinica.db"));
+    const QString rutaRemotaBuzon = dir.filePath(QStringLiteral("remota-buzon.db"));
+    {
+        SqliteExecutor remota(QStringLiteral("sync_portal_remota_clinica"),
+                              rutaRemotaClinica);
+        QVERIFY(aplicarClinic(remota));
+    }
+    {
+        SqliteExecutor buzon(QStringLiteral("sync_portal_remoto_buzon"), rutaRemotaBuzon);
+        QVERIFY(aplicarInbox(buzon));
+    }
+
+    SqliteExecutor local(QStringLiteral("sync_portal_local"),
+                         dir.filePath(QStringLiteral("local.db")));
+    sembrarClinica(local, kClinica);
+    QVERIFY(!sembrarCliente(local, kClienteA, QStringLiteral("Dueña Portal")).isEmpty());
+    const CuentaPrueba datos = sembrarCuentaConMascota(
+        local, kClienteA, kCuenta, kMascota, QStringLiteral("duena@example.com"));
+    QVERIFY(datos.cliente_id > 0 && datos.cuenta_id > 0);
+
+    LocalPortalBaseStore bases(dir.filePath(QStringLiteral("portales")));
+    const QString portalUuid = crearPortal(local, bases, datos, QStringLiteral("token-portal"));
+    QVERIFY(!portalUuid.isEmpty());
+    const QDate dia = QDate::currentDate().addDays(10);
+    QVERIFY(insertarSolicitudPortal(bases, portalUuid, kSolicitud, kMascota, dia,
+                                    QStringLiteral("10:00")));
+
+    const auto secretos = fuzzy::core::crearSecretStoreEnMemoria();
+    int conexiones = 0;
+    SyncController::FabricaEjecutor fabrica =
+        [&](const QString& url, const QString&, const QString&) -> std::unique_ptr<IQueryExecutor> {
+        const QString nombre = QStringLiteral("sync_portal_remoto_%1").arg(++conexiones);
+        if (url == QLatin1String("libsql://clinica.test")) {
+            return std::make_unique<SqliteExecutor>(nombre, rutaRemotaClinica);
+        }
+        return std::make_unique<SqliteExecutor>(nombre, rutaRemotaBuzon);
+    };
+    SyncController sync(local, *secretos, &bases, fabrica);
+    sync.setPuedeEditar(true);
+    sync.guardarConfiguracion(QStringLiteral("https://clinica.test"),
+                              QStringLiteral("https://buzon.test"), QStringLiteral("etnniasoft"),
+                              QStringLiteral("aurora"));
+    sync.guardarToken(QStringLiteral("token-del-grupo"));
+    QVERIFY(sync.configurado());
+
+    QCOMPARE(sync.portales().size(), 1);
+    QCOMPARE(sync.solicitudesPendientes(), 1);
+    const QVariantMap antes = portalEnLista(sync, portalUuid);
+    QCOMPARE(antes.value(QStringLiteral("cliente")).toString(),
+             QStringLiteral("Dueña Portal"));
+    QCOMPARE(antes.value(QStringLiteral("solicitudesPendientes")).toInt(), 1);
+    QCOMPARE(antes.value(QStringLiteral("ultimaProyeccion")).toString(),
+             QStringLiteral("Nunca"));
+
+    sync.sincronizarAhora();
+    QVERIFY2(sync.estado() == QLatin1String("sincronizado"), qPrintable(sync.error()));
+    QVERIFY(sync.error().isEmpty());
+    QCOMPARE(sync.solicitudesProcesadas(), 1);
+    QCOMPARE(sync.solicitudesPendientes(), 0);
+    QCOMPARE(contar(local, QStringLiteral("citas")), 1LL);
+
+    const QVariantMap despues = portalEnLista(sync, portalUuid);
+    QCOMPARE(despues.value(QStringLiteral("estado")).toString(), QStringLiteral("activo"));
+    QVERIFY(despues.value(QStringLiteral("error")).toString().isEmpty());
+    QCOMPARE(despues.value(QStringLiteral("solicitudesPendientes")).toInt(), 0);
+    QCOMPARE(despues.value(QStringLiteral("solicitudesProcesadas")).toInt(), 1);
+    QVERIFY(despues.value(QStringLiteral("filasProyectadas")).toInt() > 0);
+    QVERIFY(despues.value(QStringLiteral("ultimaSyncMs")).toLongLong() > 0);
+    QVERIFY(despues.value(QStringLiteral("ultimaProyeccion")).toString()
+            != QStringLiteral("Nunca"));
+
+    const auto portalFila = local.query(
+        QStringLiteral("SELECT ultima_sync_at FROM portales WHERE uuid = ?"),
+        {QVariant(portalUuid)});
+    QVERIFY(!portalFila.empty() && portalFila.front().values.front().toLongLong() > 0);
+
+    auto portal = bases.abrir(portalUuid);
+    QVERIFY(portal != nullptr);
+    const auto solicitud = portal->query(
+        QStringLiteral("SELECT estado, cita_uuid FROM solicitudes_cita WHERE uuid = ?"),
+        {QVariant(kSolicitud)});
+    QCOMPARE(solicitud.size(), size_t(1));
+    QCOMPARE(solicitud.front().values.at(0).toString(), QStringLiteral("Aceptada"));
+    QVERIFY(!solicitud.front().values.at(1).toString().isEmpty());
+    QCOMPARE(contar(*portal, QStringLiteral("citas")), 1LL);
+    const auto perfil = portal->query(QStringLiteral("SELECT nombre_completo FROM perfil WHERE id = 1"));
+    QCOMPARE(perfil.size(), size_t(1));
+
+    // Repetir es idempotente: no duplica la cita ni vuelve a procesar.
+    sync.sincronizarAhora();
+    QVERIFY2(sync.estado() == QLatin1String("sincronizado"), qPrintable(sync.error()));
+    QCOMPARE(sync.solicitudesProcesadas(), 0);
+    QCOMPARE(contar(local, QStringLiteral("citas")), 1LL);
+    QCOMPARE(contar(*portal, QStringLiteral("citas")), 1LL);
+}
+
+void TstSyncController::falloParcialDePortalYReintento()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString rutaRemotaClinica = dir.filePath(QStringLiteral("remota-clinica.db"));
+    const QString rutaRemotaBuzon = dir.filePath(QStringLiteral("remota-buzon.db"));
+    {
+        SqliteExecutor remota(QStringLiteral("sync_parcial_remota_clinica"),
+                              rutaRemotaClinica);
+        QVERIFY(aplicarClinic(remota));
+    }
+    {
+        SqliteExecutor buzon(QStringLiteral("sync_parcial_remoto_buzon"), rutaRemotaBuzon);
+        QVERIFY(aplicarInbox(buzon));
+    }
+
+    SqliteExecutor local(QStringLiteral("sync_parcial_local"),
+                         dir.filePath(QStringLiteral("local.db")));
+    sembrarClinica(local, kClinica);
+    QVERIFY(!sembrarCliente(local, kClienteA, QStringLiteral("Dueña Uno")).isEmpty());
+    QVERIFY(!sembrarCliente(local, kClienteB, QStringLiteral("Dueño Dos")).isEmpty());
+    const CuentaPrueba datosA = sembrarCuentaConMascota(
+        local, kClienteA, kCuenta, kMascota, QStringLiteral("uno@example.com"));
+    const CuentaPrueba datosB = sembrarCuentaConMascota(
+        local, kClienteB, kCuentaB, kMascotaB, QStringLiteral("dos@example.com"));
+    QVERIFY(datosA.cuenta_id > 0 && datosB.cuenta_id > 0);
+
+    LocalPortalBaseStore bases(dir.filePath(QStringLiteral("portales")));
+    const QString portalA = crearPortal(local, bases, datosA, QStringLiteral("token-a"));
+    const QString portalB = crearPortal(local, bases, datosB, QStringLiteral("token-b"));
+    QVERIFY(!portalA.isEmpty() && !portalB.isEmpty());
+    const QDate dia = QDate::currentDate().addDays(12);
+    QVERIFY(insertarSolicitudPortal(bases, portalA, kSolicitud, kMascota, dia,
+                                    QStringLiteral("09:00")));
+    QVERIFY(insertarSolicitudPortal(bases, portalB, kSolicitudB, kMascotaB, dia,
+                                    QStringLiteral("11:00")));
+
+    bool caido = true;
+    StoreIntermitente store(bases, portalB, &caido);
+    const auto secretos = fuzzy::core::crearSecretStoreEnMemoria();
+    int conexiones = 0;
+    SyncController::FabricaEjecutor fabrica =
+        [&](const QString& url, const QString&, const QString&) -> std::unique_ptr<IQueryExecutor> {
+        const QString nombre = QStringLiteral("sync_parcial_remoto_%1").arg(++conexiones);
+        if (url == QLatin1String("libsql://clinica.test")) {
+            return std::make_unique<SqliteExecutor>(nombre, rutaRemotaClinica);
+        }
+        return std::make_unique<SqliteExecutor>(nombre, rutaRemotaBuzon);
+    };
+    SyncController sync(local, *secretos, &store, fabrica);
+    sync.setPuedeEditar(true);
+    sync.guardarConfiguracion(QStringLiteral("https://clinica.test"),
+                              QStringLiteral("https://buzon.test"), QStringLiteral("etnniasoft"),
+                              QStringLiteral("aurora"));
+    sync.guardarToken(QStringLiteral("token-del-grupo"));
+
+    sync.sincronizarAhora();
+    QCOMPARE(sync.estado(), QStringLiteral("parcial"));
+    QVERIFY(sync.error().contains(QStringLiteral("Portales")));
+    QCOMPARE(sync.solicitudesProcesadas(), 1);
+    QCOMPARE(contar(local, QStringLiteral("citas")), 1LL);
+    QVERIFY(portalEnLista(sync, portalA).value(QStringLiteral("error")).toString().isEmpty());
+    QVERIFY(!portalEnLista(sync, portalB).value(QStringLiteral("error")).toString().isEmpty());
+
+    {
+        auto portal = bases.abrir(portalB);
+        QVERIFY(portal != nullptr);
+        const auto solicitud = portal->query(
+            QStringLiteral("SELECT estado FROM solicitudes_cita WHERE uuid = ?"),
+            {QVariant(kSolicitudB)});
+        QCOMPARE(solicitud.front().values.front().toString(), QStringLiteral("Pendiente"));
+    }
+
+    // Al recuperar el portal B, el reintento lo procesa sin duplicar A.
+    caido = false;
+    sync.sincronizarAhora();
+    QVERIFY2(sync.estado() == QLatin1String("sincronizado"), qPrintable(sync.error()));
+    QVERIFY(sync.error().isEmpty());
+    QCOMPARE(sync.solicitudesProcesadas(), 1);
+    QCOMPARE(contar(local, QStringLiteral("citas")), 2LL);
+    QVERIFY(portalEnLista(sync, portalB).value(QStringLiteral("error")).toString().isEmpty());
+
+    auto portalAConn = bases.abrir(portalA);
+    auto portalBConn = bases.abrir(portalB);
+    QVERIFY(portalAConn != nullptr && portalBConn != nullptr);
+    QCOMPARE(contar(*portalAConn, QStringLiteral("citas")), 1LL);
+    QCOMPARE(contar(*portalBConn, QStringLiteral("citas")), 1LL);
+    const auto solicitudB = portalBConn->query(
+        QStringLiteral("SELECT estado FROM solicitudes_cita WHERE uuid = ?"),
+        {QVariant(kSolicitudB)});
+    QCOMPARE(solicitudB.front().values.front().toString(), QStringLiteral("Aceptada"));
+}
+
+void TstSyncController::proyectarAhoraYRevocarPortal()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString rutaRemotaClinica = dir.filePath(QStringLiteral("remota-clinica.db"));
+    const QString rutaRemotaBuzon = dir.filePath(QStringLiteral("remota-buzon.db"));
+    {
+        SqliteExecutor remota(QStringLiteral("sync_manual_remota_clinica"),
+                              rutaRemotaClinica);
+        QVERIFY(aplicarClinic(remota));
+    }
+    {
+        SqliteExecutor buzon(QStringLiteral("sync_manual_remoto_buzon"), rutaRemotaBuzon);
+        QVERIFY(aplicarInbox(buzon));
+    }
+
+    SqliteExecutor local(QStringLiteral("sync_manual_local"),
+                         dir.filePath(QStringLiteral("local.db")));
+    sembrarClinica(local, kClinica);
+    QVERIFY(!sembrarCliente(local, kClienteA, QStringLiteral("Dueña Manual")).isEmpty());
+    const CuentaPrueba datos = sembrarCuentaConMascota(
+        local, kClienteA, kCuenta, kMascota, QStringLiteral("manual@example.com"));
+    QVERIFY(datos.cuenta_id > 0);
+
+    LocalPortalBaseStore bases(dir.filePath(QStringLiteral("portales")));
+    const QString portalUuid = crearPortal(local, bases, datos, QStringLiteral("token-manual"));
+    QVERIFY(!portalUuid.isEmpty());
+    const QDate dia = QDate::currentDate().addDays(15);
+    QVERIFY(insertarSolicitudPortal(bases, portalUuid, kSolicitud, kMascota, dia,
+                                    QStringLiteral("10:30")));
+
+    const auto secretos = fuzzy::core::crearSecretStoreEnMemoria();
+    QVERIFY(secretos->guardar(fuzzy::core::claves::tokenNodoPortal(portalUuid),
+                              QStringLiteral("token-nodo-portal")));
+    int conexiones = 0;
+    SyncController::FabricaEjecutor fabrica =
+        [&](const QString& url, const QString&, const QString&) -> std::unique_ptr<IQueryExecutor> {
+        const QString nombre = QStringLiteral("sync_manual_remoto_%1").arg(++conexiones);
+        if (url == QLatin1String("libsql://clinica.test")) {
+            return std::make_unique<SqliteExecutor>(nombre, rutaRemotaClinica);
+        }
+        return std::make_unique<SqliteExecutor>(nombre, rutaRemotaBuzon);
+    };
+    SyncController sync(local, *secretos, &bases, fabrica);
+    sync.setPuedeEditar(true);
+    sync.guardarConfiguracion(QStringLiteral("https://clinica.test"),
+                              QStringLiteral("https://buzon.test"), QStringLiteral("etnniasoft"),
+                              QStringLiteral("aurora"));
+    sync.guardarToken(QStringLiteral("token-del-grupo"));
+
+    // Revocar exige Admin.
+    sync.setPuedeEditar(false);
+    sync.revocarPortal(portalUuid);
+    QVERIFY(sync.error().contains(QStringLiteral("administrador")));
+    QCOMPARE(portalEnLista(sync, portalUuid).value(QStringLiteral("estado")).toString(),
+             QStringLiteral("activo"));
+
+    sync.setPuedeEditar(true);
+    sync.proyectarAhora(portalUuid);
+    QVERIFY2(sync.error().isEmpty(), qPrintable(sync.error()));
+    QCOMPARE(sync.estado(), QStringLiteral("pendiente"));
+    QCOMPARE(sync.solicitudesProcesadas(), 1);
+    QCOMPARE(sync.solicitudesPendientes(), 0);
+    QCOMPARE(contar(local, QStringLiteral("citas")), 1LL);
+    QVERIFY(sync.ultimaSyncMs() == 0); // la proyección manual no simula sync completa
+
+    // Una segunda solicitud queda pendiente y no debe procesarse tras revocar.
+    const QString solicitudDos = QStringLiteral("f0000000-0000-4000-8000-000000000002");
+    QVERIFY(insertarSolicitudPortal(bases, portalUuid, solicitudDos, kMascota,
+                                    dia.addDays(1), QStringLiteral("11:30")));
+    QCOMPARE(sync.solicitudesPendientes(), 0); // la lista se refresca al siguiente estado
+    sync.cargar();
+    QCOMPARE(sync.solicitudesPendientes(), 1);
+
+    sync.revocarPortal(portalUuid);
+    QVERIFY2(sync.error().isEmpty(), qPrintable(sync.error()));
+    QCOMPARE(portalEnLista(sync, portalUuid).value(QStringLiteral("estado")).toString(),
+             QStringLiteral("revocado"));
+    QVERIFY(secretos->leer(fuzzy::core::claves::tokenNodoPortal(portalUuid)).isEmpty());
+    QCOMPARE(sync.solicitudesPendientes(), 0);
+
+    sync.sincronizarAhora();
+    QVERIFY2(sync.estado() == QLatin1String("sincronizado"), qPrintable(sync.error()));
+    QCOMPARE(sync.solicitudesProcesadas(), 0);
+    QCOMPARE(contar(local, QStringLiteral("citas")), 1LL);
+    auto portal = bases.abrir(portalUuid);
+    QVERIFY(portal != nullptr);
+    const auto solicitud = portal->query(
+        QStringLiteral("SELECT estado FROM solicitudes_cita WHERE uuid = ?"),
+        {QVariant(solicitudDos)});
+    QCOMPARE(solicitud.front().values.front().toString(), QStringLiteral("Pendiente"));
+
+    sync.proyectarAhora(portalUuid);
+    QVERIFY(sync.error().contains(QStringLiteral("no está activo")));
+    sync.proyectarAhora(QStringLiteral("99999999-9999-4999-8999-999999999999"));
+    QVERIFY(sync.error().contains(QStringLiteral("no existe")));
 }
 
 QTEST_GUILESS_MAIN(TstSyncController)
